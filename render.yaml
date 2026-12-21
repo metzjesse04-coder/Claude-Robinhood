@@ -25,6 +25,10 @@ services:
         generateValue: true
       - key: VAULT_MODE
         value: linked_savings
+      # Automatic saving (weekly sweep) with Plaid Transfer. In production this
+      # needs Plaid to approve Transfer too; set it to "none" until then.
+      - key: TRANSFER_PROVIDER
+        value: plaid
       # sandbox (Plaid's fake banks) until Plaid approves production access.
       - key: PLAID_ENV
         value: sandbox

@@ -8,6 +8,9 @@ export interface UserRow {
   mirror_enabled: number;
   mirror_percent: number;
   mirror_daily_cap_cents: number;
+  legal_name: string | null;
+  autosave_from_account: string | null;
+  autosave_consented_at: string | null;
   created_at: string;
 }
 

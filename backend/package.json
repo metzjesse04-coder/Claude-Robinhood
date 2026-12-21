@@ -13,7 +13,8 @@
     "start": "node dist/index.js",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "sandbox-check": "tsx scripts/sandbox-check.ts"
+    "sandbox-check": "tsx scripts/sandbox-check.ts",
+    "sandbox-autosave": "tsx scripts/sandbox-autosave.ts"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

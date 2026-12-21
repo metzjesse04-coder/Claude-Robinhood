@@ -7,7 +7,8 @@ import {
   NoMoneyMovementProvider,
   UnconfiguredBankProvider,
 } from './services/mocks.js';
-import { PlaidBankProvider, PlaidWebhookVerifier, createPlaidClient } from './services/plaid.js';
+import { advanceSweeps, startDueSweeps } from './services/autosave.js';
+import { PlaidBankProvider, PlaidMoneyMover, PlaidWebhookVerifier, createPlaidClient } from './services/plaid.js';
 import type { BankDataProvider, WebhookVerifier } from './services/providers.js';
 import { buildApp } from './server.js';
 
@@ -29,6 +30,8 @@ const { app, ctx } = await buildApp({
   bank,
   // linked_savings never moves money; custodial uses a (mock, for now) bank partner.
   transfers: config.VAULT_MODE === 'custodial' ? new MockTransferProvider() : new NoMoneyMovementProvider(),
+  // Automatic saving: Plaid Transfer moves money from the user's checking to their vault.
+  mover: config.TRANSFER_PROVIDER === 'plaid' && plaid ? new PlaidMoneyMover(plaid, config.PLAID_ENV === 'sandbox') : null,
   push: new LogPushSender({
     info: (obj, msg) => console.log(msg, obj),
     warn: (obj, msg) => console.warn(msg, obj),
@@ -39,7 +42,26 @@ const { app, ctx } = await buildApp({
 });
 
 if (!plaidConfigured) app.log.warn('Plaid keys not set: bank linking is disabled.');
-app.log.warn(`Vault mode: ${config.VAULT_MODE}. Push notifications are mocked.`);
+app.log.warn(
+  `Vault mode: ${config.VAULT_MODE}. Automatic saving: ${ctx.mover ? 'Plaid Transfer' : 'off'}. Push notifications are mocked.`,
+);
+
+// Automatic saving: start this week's sweeps when due, and move in-flight ones along.
+let sweeping = false;
+const sweepTimer = ctx.mover
+  ? setInterval(async () => {
+      if (sweeping) return;
+      sweeping = true;
+      try {
+        await startDueSweeps(ctx);
+        await advanceSweeps(ctx);
+      } catch (err) {
+        app.log.error({ err }, 'sweep run failed');
+      } finally {
+        sweeping = false;
+      }
+    }, 5 * 60_000)
+  : undefined;
 
 // Custodial mode only: pay out withdrawals whose 72-hour hold has ended.
 const timer =
@@ -51,6 +73,7 @@ const timer =
 
 const shutdown = async () => {
   if (timer) clearInterval(timer);
+  if (sweepTimer) clearInterval(sweepTimer);
   await app.close();
   db.close();
   process.exit(0);

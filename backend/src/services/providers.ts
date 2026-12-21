@@ -37,7 +37,8 @@ export interface SyncPage {
 
 /** Bank data (Plaid in production). */
 export interface BankDataProvider {
-  createLinkToken(userId: string): Promise<string>;
+  /** `forTransfers`: the account will be used for automatic saving (checking or vault). */
+  createLinkToken(userId: string, options?: { forTransfers?: boolean }): Promise<string>;
   exchangePublicToken(publicToken: string): Promise<{ accessToken: string; itemId: string }>;
   syncTransactions(accessToken: string, cursor: string | null): Promise<SyncPage>;
   /** Every account on the connection, with cached balances (no extra Plaid fee). */
@@ -67,6 +68,31 @@ export interface TransferProvider {
   withdraw(request: TransferRequest): Promise<TransferResult>;
 }
 
+export type MoveStatus = 'pending' | 'done' | 'failed';
+
+/**
+ * Moves money between two of the same user's own bank accounts, in two legs:
+ * a debit from checking and a credit to the vault. Redirect never holds it.
+ */
+export interface MoneyMover {
+  /** Starts the debit from checking. `declined` explains a refusal (e.g. not enough money). */
+  startDebit(req: MoveRequest): Promise<{ id: string; declined?: string }>;
+  /** Starts the credit into the vault (once the debit has cleared). */
+  startCredit(req: MoveRequest): Promise<{ id: string; declined?: string }>;
+  /** Where a debit or credit stands; `reason` explains a failure. */
+  status(id: string, leg: 'debit' | 'credit'): Promise<{ status: MoveStatus; reason?: string }>;
+  /** Test systems only: makes a transfer clear at once. Absent in production. */
+  simulateClear?(id: string, leg: 'debit' | 'credit'): Promise<void>;
+}
+
+export interface MoveRequest {
+  accessToken: string;
+  accountId: string;
+  amountCents: number;
+  legalName: string;
+  idempotencyKey: string;
+}
+
 export interface PushSender {
   send(apnsToken: string, message: { title: string; body: string }): Promise<void>;
 }
@@ -87,6 +113,8 @@ export interface AppContext {
   config: Config;
   bank: BankDataProvider;
   transfers: TransferProvider;
+  /** Automatic saving (weekly sweep). Null when TRANSFER_PROVIDER is none. */
+  mover: MoneyMover | null;
   push: PushSender;
   webhookVerifier: WebhookVerifier;
   now: () => Date;

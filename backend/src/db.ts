@@ -14,7 +14,21 @@ export function openDb(path: string): DB {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.exec(SCHEMA);
+  migrate(db);
   return db;
+}
+
+/** Adds columns introduced after a database was first created. Safe to run every start. */
+function migrate(db: DB) {
+  const addColumn = (table: string, column: string, definition: string) => {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!columns.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  };
+  // Automatic saving (weekly sweep).
+  addColumn('users', 'legal_name', 'TEXT');
+  addColumn('users', 'autosave_from_account', 'TEXT');
+  addColumn('users', 'autosave_consented_at', 'TEXT');
+  addColumn('ledger_entries', 'sweep_id', 'TEXT');
 }
 
 const SCHEMA = `
@@ -69,6 +83,27 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
   UNIQUE (user_id, idempotency_key)
 );
 CREATE INDEX IF NOT EXISTS ledger_user_status ON ledger_entries(user_id, status);
+
+-- Weekly automatic transfers from checking to the vault (one per user per week).
+CREATE TABLE IF NOT EXISTS sweeps (
+  id                       TEXT PRIMARY KEY,
+  user_id                  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  week                     TEXT NOT NULL,      -- the sweep time this belongs to (ISO)
+  amount_cents             INTEGER NOT NULL,
+  from_account_id          TEXT NOT NULL,
+  to_account_id            TEXT NOT NULL,
+  -- scheduled → debit_pending → credit_pending → completed, or skipped / failed
+  status                   TEXT NOT NULL,
+  debit_id                 TEXT,
+  credit_id                TEXT,
+  credit_attempts          INTEGER NOT NULL DEFAULT 0,
+  note                     TEXT,
+  claimed_transaction_id   TEXT,               -- the vault deposit this sweep became
+  created_at               TEXT NOT NULL,
+  updated_at               TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_sweep_per_week ON sweeps(user_id, week);
+CREATE INDEX IF NOT EXISTS sweeps_status ON sweeps(status);
 
 -- Bank accounts on each linked connection. One of them can be the user's vault.
 CREATE TABLE IF NOT EXISTS accounts (

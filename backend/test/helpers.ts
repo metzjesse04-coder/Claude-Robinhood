@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { loadConfig } from '../src/config.js';
 import { openDb } from '../src/db.js';
 import { buildApp } from '../src/server.js';
-import { MockTransferProvider, NoMoneyMovementProvider } from '../src/services/mocks.js';
+import { FakeMoneyMover, MockTransferProvider, NoMoneyMovementProvider } from '../src/services/mocks.js';
 import type {
   AppContext,
   BankAccount,
@@ -18,7 +18,9 @@ export class FakeBank implements BankDataProvider {
   removed: string[] = [];
   syncCalls: Array<string | null> = [];
 
-  async createLinkToken(userId: string) {
+  linkOptions: Array<{ forTransfers?: boolean } | undefined> = [];
+  async createLinkToken(userId: string, options?: { forTransfers?: boolean }) {
+    this.linkOptions.push(options);
     return `link-sandbox-${userId}`;
   }
   async exchangePublicToken(publicToken: string) {
@@ -72,11 +74,13 @@ export interface TestApp {
   bank: FakeBank;
   push: FakePush;
   clock: { now: Date };
+  mover: FakeMoneyMover;
   /** Creates a user and returns auth headers for it. */
   newUser(): Promise<{ userId: string; headers: Record<string, string> }>;
 }
 
-export async function makeTestApp(options: { vaultMode?: 'linked_savings' | 'custodial' } = {}): Promise<TestApp> {
+export async function makeTestApp(options: { vaultMode?: 'linked_savings' | 'custodial'; autosave?: boolean; testSystem?: boolean } = {}): Promise<TestApp> {
+  const mover = new FakeMoneyMover({ testSystem: options.testSystem });
   const bank = new FakeBank();
   const push = new FakePush();
   const clock = { now: new Date('2026-12-21T12:00:00Z') };
@@ -88,6 +92,7 @@ export async function makeTestApp(options: { vaultMode?: 'linked_savings' | 'cus
       config,
       bank,
       transfers: vaultMode === 'custodial' ? new MockTransferProvider() : new NoMoneyMovementProvider(),
+      mover: options.autosave ? mover : null,
       push,
       webhookVerifier: { verify: async (_body, header) => header === 'valid' },
       now: () => clock.now,
@@ -101,6 +106,7 @@ export async function makeTestApp(options: { vaultMode?: 'linked_savings' | 'cus
     bank,
     push,
     clock,
+    mover,
     async newUser() {
       const res = await app.inject({ method: 'POST', url: '/v1/users' });
       const { userId, token } = res.json();

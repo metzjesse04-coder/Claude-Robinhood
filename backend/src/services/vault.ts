@@ -1,4 +1,5 @@
 import { decrypt } from '../crypto.js';
+import { autosaveSummary, claimSweepDeposit } from './autosave.js';
 import type { LedgerEntry } from './ledger.js';
 import type { AppContext, BankAccount, NormalizedTransaction } from './providers.js';
 import type { UserRow } from './users.js';
@@ -138,6 +139,7 @@ function sumLedger(ctx: AppContext, userId: string, status: string): number {
 
 /** What the app shows as "Your Redirect Vault". */
 export function vaultSummary(ctx: AppContext, userId: string) {
+  const autosave = autosaveSummary(ctx, userId);
   const account = getVaultAccount(ctx, userId);
   const lastOut = ctx.db
     .prepare(
@@ -157,6 +159,7 @@ export function vaultSummary(ctx: AppContext, userId: string) {
     /** Redirects covered by deposits that reached the vault. */
     redirectedCents: sumLedger(ctx, userId, 'completed'),
     lastWithdrawal: lastOut ? { amountCents: -lastOut.amount_cents, date: lastOut.date } : null,
+    autosave,
   };
 }
 
@@ -190,6 +193,8 @@ export async function processVaultTransactions(ctx: AppContext, user: UserRow, t
 
     if (amountCents > 0) {
       deposits += 1;
+      // An automatic weekly transfer arriving: its saves are already counted.
+      if (claimSweepDeposit(ctx, user.id, tx.transactionId, amountCents)) continue;
       const matched = matchDeposit(ctx, user.id, tx.transactionId, amountCents);
       matchedCents += matched;
       if (matched > 0) messages.push(`${dollars(matched)} made it into your vault. That's money you kept.`);
@@ -217,7 +222,7 @@ function matchDeposit(ctx: AppContext, userId: string, transactionId: string, de
     const pending = ctx.db
       .prepare(
         `SELECT * FROM ledger_entries WHERE user_id = ? AND kind IN ('redirect', 'mirror') AND status = 'pending'
-         ORDER BY created_at, rowid`,
+         AND sweep_id IS NULL ORDER BY created_at, rowid`,
       )
       .all(userId) as LedgerEntry[];
     let remaining = depositCents;

@@ -1,7 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
 import { decodeProtectedHeader, importJWK, jwtVerify, type JWK } from 'jose';
 import {
+  ACHClass,
   Configuration,
+  DepositoryAccountSubtype,
+  TransferNetwork,
+  TransferType,
   CountryCode,
   PlaidApi,
   PlaidEnvironments,
@@ -10,7 +14,16 @@ import {
 } from 'plaid/legacy'; // plaid v53+ ships the long-standing API under /legacy
 import type { Config } from '../config.js';
 import { sha256Hex } from '../crypto.js';
-import type { BankAccount, BankDataProvider, NormalizedTransaction, SyncPage, WebhookVerifier } from './providers.js';
+import type {
+  BankAccount,
+  BankDataProvider,
+  MoneyMover,
+  MoveRequest,
+  MoveStatus,
+  NormalizedTransaction,
+  SyncPage,
+  WebhookVerifier,
+} from './providers.js';
 
 export function createPlaidClient(config: Config): PlaidApi {
   return new PlaidApi(
@@ -50,11 +63,20 @@ export class PlaidBankProvider implements BankDataProvider {
     private readonly webhookUrl: string | undefined,
   ) {}
 
-  async createLinkToken(userId: string): Promise<string> {
+  async createLinkToken(userId: string, options: { forTransfers?: boolean } = {}): Promise<string> {
     const response = await this.client.linkTokenCreate({
       user: { client_user_id: userId },
       client_name: 'Redirect',
-      products: [Products.Transactions],
+      // Automatic saving needs Transfer, which only works on checking and savings
+      // accounts, so only show those. Other links (e.g. a credit card) stay open.
+      ...(options.forTransfers
+        ? {
+            products: [Products.Transactions, Products.Transfer],
+            account_filters: {
+              depository: { account_subtypes: [DepositoryAccountSubtype.Checking, DepositoryAccountSubtype.Savings] },
+            },
+          }
+        : { products: [Products.Transactions] }),
       country_codes: [CountryCode.Us],
       language: 'en',
       ...(this.webhookUrl ? { webhook: this.webhookUrl } : {}),
@@ -108,6 +130,83 @@ export class PlaidBankProvider implements BankDataProvider {
 
   async removeItem(accessToken: string): Promise<void> {
     await this.client.itemRemove({ access_token: accessToken });
+  }
+}
+
+/**
+ * Automatic saving with Plaid Transfer: a debit from the user's checking
+ * (ACH "WEB", the user authorised it in the app), then, once it has cleared,
+ * a credit to their vault (ACH "PPD"). Plaid decides each debit against the
+ * account's balance and refuses one likely to overdraw it.
+ */
+export class PlaidMoneyMover implements MoneyMover {
+  readonly simulateClear?: (id: string, leg: 'debit' | 'credit') => Promise<void>;
+
+  constructor(
+    private readonly client: PlaidApi,
+    sandbox = false,
+  ) {
+    if (sandbox) {
+      this.simulateClear = async (id, leg) => {
+        for (const event_type of ['posted', 'settled']) await this.client.sandboxTransferSimulate({ transfer_id: id, event_type });
+        if (leg === 'debit') await this.client.sandboxTransferLedgerSimulateAvailable({});
+      };
+    }
+  }
+
+  startDebit(req: MoveRequest) {
+    return this.start(req, TransferType.Debit, ACHClass.Web);
+  }
+
+  startCredit(req: MoveRequest) {
+    return this.start(req, TransferType.Credit, ACHClass.Ppd);
+  }
+
+  private async start(req: MoveRequest, type: TransferType, achClass: ACHClass) {
+    const amount = (req.amountCents / 100).toFixed(2);
+    const auth = await this.client.transferAuthorizationCreate({
+      access_token: req.accessToken,
+      account_id: req.accountId,
+      type,
+      network: TransferNetwork.Ach,
+      amount,
+      ach_class: achClass,
+      user: { legal_name: req.legalName || 'Redirect user' },
+      idempotency_key: req.idempotencyKey.slice(0, 50),
+    });
+    const { authorization } = auth.data;
+    if (authorization.decision !== 'approved') {
+      const code = authorization.decision_rationale?.code;
+      const why =
+        code === 'NSF'
+          ? 'there may not be enough in checking right now.'
+          : (authorization.decision_rationale?.description ?? 'the transfer was declined.');
+      return { id: '', declined: why };
+    }
+    const created = await this.client.transferCreate({
+      access_token: req.accessToken,
+      account_id: req.accountId,
+      authorization_id: authorization.id,
+      description: 'Redirect', // shows on the bank statement (max 15 characters)
+    });
+    return { id: created.data.transfer.id };
+  }
+
+  async status(id: string, leg: 'debit' | 'credit'): Promise<{ status: MoveStatus; reason?: string }> {
+    const { transfer } = (await this.client.transferGet({ transfer_id: id })).data;
+    switch (transfer.status) {
+      case 'failed':
+      case 'cancelled':
+      case 'returned':
+        return { status: 'failed', reason: transfer.failure_reason?.description ?? String(transfer.status) };
+      case 'funds_available':
+        return { status: 'done' };
+      case 'settled':
+        // A debit isn't spendable until Plaid marks it funds_available; a credit is done once settled.
+        return { status: leg === 'credit' ? 'done' : 'pending' };
+      default:
+        return { status: 'pending' };
+    }
   }
 }
 

@@ -31,6 +31,32 @@ and picks it as their vault (`PUT /v1/vault/account`). Then:
 - when money leaves the vault, the user gets a supportive check-in;
 - withdrawals happen in the user's own bank app (`/v1/withdrawals` returns 409).
 
+**Automatic saving (the weekly sweep, `src/services/autosave.ts`).** So nobody has
+to open their bank app after every save, the user can give a standing permission
+(once) for Redirect to move their saves for them. They pick the checking account
+to save from, give their legal name, and agree to the terms (`PUT /v1/autosave`).
+Each "Save it instead" during the week then waits as `pending`, and once a week
+(`SWEEP_WEEKDAY`/`SWEEP_HOUR_UTC`, default Friday 15:00 UTC) all of it moves in
+**one** transfer, which keeps fees to one transfer per user per week:
+
+    checking ──debit (ACH WEB)──▶ Plaid Transfer ──credit (ACH PPD)──▶ vault
+
+- Plaid checks each debit against checking's balance; a debit likely to overdraw
+  is declined, the week is skipped, and the saves wait for next week.
+- A returned debit puts the saves back in the queue; nothing reaches the vault.
+- A failed credit is retried twice, then marked `needs_attention` for a person.
+- When the deposit appears on the vault account it is claimed by its sweep, so it
+  isn't matched against other saves.
+- Between the two legs the money sits briefly in the Plaid Transfer ledger, held
+  at Plaid's partner bank (not in a Redirect bank account). Confirm with Plaid
+  during the Transfer application that this suits moving money between a user's
+  own accounts.
+
+`TRANSFER_PROVIDER=plaid` switches it on (it needs Plaid keys; in production, Plaid
+must approve Transfer). With `none` the app falls back to "move it yourself".
+On Plaid's test system only, `POST /v1/autosave/run-now` runs the sweep at once
+so the whole flow can be tried on a phone.
+
 **`custodial` (built, switched off).** A Redirect-held account at a partner bank,
 with the 72-hour withdrawal hold (`ledger.ts`, `releaseDueWithdrawals`). It needs a
 bank or banking-as-a-service partner, compliance work and legal advice before it
@@ -62,6 +88,10 @@ deposit covers the redirect; a $30 withdrawal gets a check-in), and the
 notifications. It needs `PLAID_CLIENT_ID` and `PLAID_SECRET` (sandbox) in the
 environment. No real money or bank is involved.
 
+`npm run sandbox-autosave` does the same for automatic saving: it links a test bank
+with transfer permission, turns automatic saving on, saves $50 and $25, moves the
+clock to Friday, and follows the one $75 transfer from checking to the vault.
+
 To use real bank linking, add sandbox keys from https://dashboard.plaid.com to `.env`.
 Plaid needs a public HTTPS URL to send webhooks to (`PLAID_WEBHOOK_URL`); for local
 testing a tunnel such as ngrok or Cloudflare Tunnel works.
@@ -89,13 +119,16 @@ sending the same key again returns the original result and never moves money twi
 | `GET/PUT /v1/me/settings` | Mirror savings: `mirrorEnabled`, `mirrorPercent` (1–200), `mirrorDailyCapCents`. |
 | `PUT /v1/me/push-token` | Saves the device's APNs token. |
 | `DELETE /v1/me` | Deletes the account and revokes bank access. (Custodial mode: the fund must be withdrawn first.) |
-| `POST /v1/plaid/link-token` | Starts Plaid Link in the app. |
+| `POST /v1/plaid/link-token` | Starts Plaid Link in the app. `{ purpose: "autosave" }` asks for transfer permission and shows only checking and savings accounts. |
 | `POST /v1/plaid/exchange` | Finishes Plaid Link: `{ publicToken }`. Returns the connection's accounts. |
 | `POST /v1/sync` | Pulls the latest transactions and balances now; returns the vault. |
 | `GET /v1/accounts` | Linked accounts with their last-known balances. |
 | `PUT /v1/vault/account` | Picks the vault: `{ accountId }` (a savings or checking account). |
 | `GET /v1/vault` | The vault: account, balance, redirects waiting to be moved, redirects covered, last withdrawal. |
 | `POST /v1/transfers/redirect` | "Save it instead": `{ amountCents, idempotencyKey }` ($1–$1,000). Pending until a deposit reaches the vault. |
+| `GET /v1/autosave` | Automatic saving: on/off, the checking account, next sweep time, amount queued and in transit, last sweep. |
+| `PUT /v1/autosave` | `{ enabled: true, fromAccountId, legalName, consentVersion }` or `{ enabled: false }`. |
+| `POST /v1/autosave/run-now` | Test system only: runs this week's sweep immediately. |
 | `POST /v1/withdrawals` | Custodial mode only: requests a withdrawal, paid out after the hold. |
 | `POST /v1/withdrawals/:id/cancel` | Custodial mode only: cancels a withdrawal still on hold. |
 | `GET /v1/ledger` | Deposit and withdrawal history. |
@@ -124,8 +157,10 @@ sending the same key again returns the original result and never moves money twi
 
 - [ ] In the app: link checking and the vault account with Plaid Link, and show
       the vault total and "move $X to your vault" reminders.
-- [ ] Optional: let the user's bank auto-transfer on a schedule, or add a payments
-      partner (Plaid Transfer, Dwolla) to move money for them, still never holding it.
+- [ ] Plaid Transfer approved for production (or swap `PlaidMoneyMover` for Dwolla),
+      and the automatic-saving terms reviewed by a lawyer (ACH authorization wording).
+- [ ] Plaid `TRANSFER_EVENTS_UPDATE` webhook to advance sweeps sooner than the
+      5-minute poll.
 - [ ] Real push notifications: an APNs client to replace `LogPushSender`.
 - [ ] Sign in with Apple instead of anonymous device tokens; rate limiting.
 - [ ] Postgres instead of SQLite, and a job queue for webhook processing.

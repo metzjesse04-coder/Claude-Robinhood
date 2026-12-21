@@ -10,6 +10,7 @@ import {
   requestWithdrawal,
   toApi,
 } from '../services/ledger.js';
+import { autosaveSummary, disableAutosave, enableAutosave, runSweepNowForTesting } from '../services/autosave.js';
 import type { AppContext } from '../services/providers.js';
 import { syncItem, type ItemRow } from '../services/sync.js';
 import { createUser, findUserByToken, getUser, settingsToApi } from '../services/users.js';
@@ -90,9 +91,16 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
     });
 
     // Bank linking (Plaid Link runs in the app; these are its two server steps).
-    authed.post('/v1/plaid/link-token', async (request) => ({
-      linkToken: await ctx.bank.createLinkToken(request.userId),
-    }));
+    authed.post('/v1/plaid/link-token', async (request) => {
+      const { purpose } = z
+        .object({ purpose: z.enum(['general', 'autosave']).default('general') })
+        .parse(request.body ?? {});
+      return {
+        linkToken: await ctx.bank.createLinkToken(request.userId, {
+          forTransfers: purpose === 'autosave' && ctx.mover !== null,
+        }),
+      };
+    });
 
     authed.post('/v1/plaid/exchange', async (request, reply) => {
       const { publicToken } = z.object({ publicToken: z.string().min(1) }).parse(request.body);
@@ -135,6 +143,27 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
 
     authed.get('/v1/vault', async (request) => vaultSummary(ctx, request.userId));
 
+    /** Automatic saving: once a week, this week's saves move from checking to the vault. */
+    authed.get('/v1/autosave', async (request) => autosaveSummary(ctx, request.userId));
+
+    authed.put('/v1/autosave', async (request) => {
+      const body = z
+        .discriminatedUnion('enabled', [
+          z.object({
+            enabled: z.literal(true),
+            fromAccountId: z.string().min(1),
+            legalName: z.string().trim().min(2).max(100),
+            consentVersion: z.string(),
+          }),
+          z.object({ enabled: z.literal(false) }),
+        ])
+        .parse(request.body);
+      return body.enabled ? enableAutosave(ctx, request.userId, body) : disableAutosave(ctx, request.userId);
+    });
+
+    /** Test system only (404 in production): run this week's sweep now. */
+    authed.post('/v1/autosave/run-now', async (request) => runSweepNowForTesting(ctx, request.userId));
+
     /** "Save it instead" from the intercept screen. */
     authed.post('/v1/transfers/redirect', async (request, reply) => {
       const body = transferBody.parse(request.body);
@@ -145,7 +174,8 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
         idempotencyKey: `redirect:${body.idempotencyKey}`,
       });
       reply.code(created ? 201 : 200);
-      return toApi(entry);
+      const autosave = autosaveSummary(ctx, request.userId);
+      return { ...toApi(entry), autosave: autosave.enabled ? autosave : null };
     });
 
     authed.post('/v1/withdrawals', async (request, reply) => {

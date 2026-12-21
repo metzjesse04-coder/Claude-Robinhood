@@ -27,6 +27,17 @@ const schema = z.object({
    *    hold. Off until there's a bank partner and the legal groundwork.
    */
   VAULT_MODE: z.enum(['linked_savings', 'custodial']).default('linked_savings'),
+  /**
+   * Who moves money for automatic saving: none (the user moves it themselves) or
+   * plaid (Plaid Transfer: checking → Plaid → the user's vault). Redirect never
+   * holds the money either way.
+   */
+  TRANSFER_PROVIDER: z.enum(['none', 'plaid']).default('none'),
+  /** When the weekly sweep runs: day (0 = Sunday … 6 = Saturday) and hour, in UTC. */
+  SWEEP_WEEKDAY: z.coerce.number().int().min(0).max(6).default(5),
+  SWEEP_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(15),
+  /** Most one sweep moves; anything above waits for the next week. */
+  SWEEP_MAX_CENTS: z.coerce.number().int().positive().default(100_000),
   WITHDRAWAL_HOLD_HOURS: z.coerce.number().min(0).default(72),
   MIRROR_BALANCE_BUFFER_CENTS: z.coerce.number().int().min(0).default(10_000),
 });
