@@ -2,9 +2,10 @@ import type { FastifyInstance } from 'fastify';
 import { loadConfig } from '../src/config.js';
 import { openDb } from '../src/db.js';
 import { buildApp } from '../src/server.js';
-import { MockTransferProvider } from '../src/services/mocks.js';
+import { MockTransferProvider, NoMoneyMovementProvider } from '../src/services/mocks.js';
 import type {
   AppContext,
+  BankAccount,
   BankDataProvider,
   NormalizedTransaction,
   PushSender,
@@ -26,6 +27,14 @@ export class FakeBank implements BankDataProvider {
   async syncTransactions(_accessToken: string, cursor: string | null) {
     this.syncCalls.push(cursor);
     return this.pages.shift() ?? { added: [], modified: [], removed: [], nextCursor: cursor ?? 'c0', hasMore: false };
+  }
+  accounts: BankAccount[] = [
+    { accountId: 'acc_checking', name: 'Everyday Checking', officialName: null, mask: '0000', type: 'depository', subtype: 'checking', currentCents: 500_000, availableCents: 500_000 },
+    { accountId: 'acc_savings', name: 'High-Yield Savings', officialName: null, mask: '1111', type: 'depository', subtype: 'savings', currentCents: 120_000, availableCents: 120_000 },
+    { accountId: 'acc_card', name: 'Rewards Card', officialName: null, mask: '2222', type: 'credit', subtype: 'credit card', currentCents: 30_000, availableCents: null },
+  ];
+  async getAccounts() {
+    return this.accounts.map((a) => ({ ...a }));
   }
   async getAvailableBalanceCents() {
     return this.balanceCents;
@@ -67,17 +76,18 @@ export interface TestApp {
   newUser(): Promise<{ userId: string; headers: Record<string, string> }>;
 }
 
-export async function makeTestApp(): Promise<TestApp> {
+export async function makeTestApp(options: { vaultMode?: 'linked_savings' | 'custodial' } = {}): Promise<TestApp> {
   const bank = new FakeBank();
   const push = new FakePush();
   const clock = { now: new Date('2026-12-21T12:00:00Z') };
-  const config = loadConfig({ ENCRYPTION_KEY: 'ab'.repeat(32), DATABASE_PATH: ':memory:' });
+  const vaultMode = options.vaultMode ?? 'linked_savings';
+  const config = loadConfig({ ENCRYPTION_KEY: 'ab'.repeat(32), DATABASE_PATH: ':memory:', VAULT_MODE: vaultMode });
   const { app, ctx } = await buildApp(
     {
       db: openDb(':memory:'),
       config,
       bank,
-      transfers: new MockTransferProvider(),
+      transfers: vaultMode === 'custodial' ? new MockTransferProvider() : new NoMoneyMovementProvider(),
       push,
       webhookVerifier: { verify: async (_body, header) => header === 'valid' },
       now: () => clock.now,

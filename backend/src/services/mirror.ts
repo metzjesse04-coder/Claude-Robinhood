@@ -63,7 +63,6 @@ export async function handleGamblingCharge(
   tx: NormalizedTransaction,
   merchantLabel: string,
 ): Promise<MirrorDecision | null> {
-  // TODO: also require an active Premium subscription once StoreKit is wired up.
   if (!user.mirror_enabled) return null;
 
   const idempotencyKey = `mirror:${tx.transactionId}`;
@@ -101,7 +100,10 @@ export async function handleGamblingCharge(
       accountId: tx.accountId,
     });
     if (entry.status !== 'failed') {
-      body = `${charge} As you set up, ${dollars(decision.amountCents)} is going to your emergency fund. One slip doesn't erase your progress.`;
+      body =
+        ctx.config.VAULT_MODE === 'linked_savings'
+          ? `${charge} Match it by moving ${dollars(decision.amountCents)} into your vault. One slip doesn't erase your progress.`
+          : `${charge} As you set up, ${dollars(decision.amountCents)} is going to your emergency fund. One slip doesn't erase your progress.`;
     }
   } else {
     recordSkipped(ctx, {

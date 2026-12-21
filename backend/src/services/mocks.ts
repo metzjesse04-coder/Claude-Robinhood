@@ -24,6 +24,22 @@ export class MockTransferProvider implements TransferProvider {
   }
 }
 
+/**
+ * Linked-savings mode: Redirect never moves money. A redirect is recorded as
+ * "pending" until the user's own transfer lands in their vault account, which
+ * the sync matches up (see vault.ts). Withdrawals happen at their bank.
+ */
+export class NoMoneyMovementProvider implements TransferProvider {
+  async deposit(request: TransferRequest): Promise<TransferResult> {
+    if (request.amountCents <= 0) return { externalId: '', status: 'failed' };
+    return { externalId: '', status: 'pending' };
+  }
+
+  async withdraw(): Promise<TransferResult> {
+    throw new Error('Withdrawals happen at the user’s bank in linked-savings mode.');
+  }
+}
+
 /** Logs push notifications instead of sending them. Replace with an APNs client. */
 export class LogPushSender implements PushSender {
   constructor(private readonly log: Logger) {}
@@ -47,6 +63,9 @@ export class UnconfiguredBankProvider implements BankDataProvider {
     this.fail();
   }
   async syncTransactions(): Promise<never> {
+    this.fail();
+  }
+  async getAccounts(): Promise<never> {
     this.fail();
   }
   async getAvailableBalanceCents(): Promise<number | null> {

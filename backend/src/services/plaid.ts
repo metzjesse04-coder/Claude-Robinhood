@@ -10,7 +10,7 @@ import {
 } from 'plaid/legacy'; // plaid v53+ ships the long-standing API under /legacy
 import type { Config } from '../config.js';
 import { sha256Hex } from '../crypto.js';
-import type { BankDataProvider, NormalizedTransaction, SyncPage, WebhookVerifier } from './providers.js';
+import type { BankAccount, BankDataProvider, NormalizedTransaction, SyncPage, WebhookVerifier } from './providers.js';
 
 export function createPlaidClient(config: Config): PlaidApi {
   return new PlaidApi(
@@ -81,6 +81,20 @@ export class PlaidBankProvider implements BankDataProvider {
       nextCursor: data.next_cursor,
       hasMore: data.has_more,
     };
+  }
+
+  async getAccounts(accessToken: string): Promise<BankAccount[]> {
+    const response = await this.client.accountsGet({ access_token: accessToken });
+    return response.data.accounts.map((a) => ({
+      accountId: a.account_id,
+      name: a.name,
+      officialName: a.official_name ?? null,
+      mask: a.mask ?? null,
+      type: String(a.type),
+      subtype: a.subtype == null ? null : String(a.subtype),
+      currentCents: a.balances.current == null ? null : toCents(a.balances.current),
+      availableCents: a.balances.available == null ? null : toCents(a.balances.available),
+    }));
   }
 
   async getAvailableBalanceCents(accessToken: string, accountId: string): Promise<number | null> {

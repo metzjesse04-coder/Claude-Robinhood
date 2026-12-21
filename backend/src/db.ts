@@ -69,4 +69,33 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
   UNIQUE (user_id, idempotency_key)
 );
 CREATE INDEX IF NOT EXISTS ledger_user_status ON ledger_entries(user_id, status);
+
+-- Bank accounts on each linked connection. One of them can be the user's vault.
+CREATE TABLE IF NOT EXISTS accounts (
+  id                 TEXT PRIMARY KEY,           -- Plaid account_id
+  user_id            TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  item_id            TEXT NOT NULL REFERENCES plaid_items(id) ON DELETE CASCADE,
+  name               TEXT NOT NULL,
+  official_name      TEXT,
+  mask               TEXT,
+  type               TEXT NOT NULL,
+  subtype            TEXT,
+  current_cents      INTEGER,
+  available_cents    INTEGER,
+  balance_as_of      TEXT,
+  is_vault           INTEGER NOT NULL DEFAULT 0,
+  vault_since        TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_vault_per_user ON accounts(user_id) WHERE is_vault = 1;
+
+-- Money seen moving in or out of the vault account (linked-savings mode).
+CREATE TABLE IF NOT EXISTS vault_activity (
+  transaction_id   TEXT PRIMARY KEY,
+  user_id          TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  account_id       TEXT NOT NULL,
+  amount_cents     INTEGER NOT NULL,             -- positive = into the vault
+  date             TEXT NOT NULL,
+  matched_cents    INTEGER NOT NULL DEFAULT 0,   -- how much of a deposit paid off redirects
+  created_at       TEXT NOT NULL
+);
 `;

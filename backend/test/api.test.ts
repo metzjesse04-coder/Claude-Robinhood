@@ -5,7 +5,7 @@ import { makeTestApp, tx, type TestApp } from './helpers.js';
 let t: TestApp;
 
 beforeEach(async () => {
-  t = await makeTestApp();
+  t = await makeTestApp({ vaultMode: 'custodial' });
 });
 
 async function summary(headers: Record<string, string>) {

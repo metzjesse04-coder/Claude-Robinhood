@@ -15,6 +15,18 @@ export interface NormalizedTransaction {
   mcc: string | null;
 }
 
+/** A bank account on a linked connection, with Plaid's last-known balances. */
+export interface BankAccount {
+  accountId: string;
+  name: string;
+  officialName: string | null;
+  mask: string | null;
+  type: string;
+  subtype: string | null;
+  currentCents: number | null;
+  availableCents: number | null;
+}
+
 export interface SyncPage {
   added: NormalizedTransaction[];
   modified: NormalizedTransaction[];
@@ -28,6 +40,8 @@ export interface BankDataProvider {
   createLinkToken(userId: string): Promise<string>;
   exchangePublicToken(publicToken: string): Promise<{ accessToken: string; itemId: string }>;
   syncTransactions(accessToken: string, cursor: string | null): Promise<SyncPage>;
+  /** Every account on the connection, with cached balances (no extra Plaid fee). */
+  getAccounts(accessToken: string): Promise<BankAccount[]>;
   /** Available balance of one account, or null if the bank doesn't report it. */
   getAvailableBalanceCents(accessToken: string, accountId: string): Promise<number | null>;
   /** Revokes our access to the bank connection (on account deletion). */

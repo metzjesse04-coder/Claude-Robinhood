@@ -12,7 +12,7 @@ import { Products } from 'plaid/legacy';
 import { loadConfig } from '../src/config.js';
 import { openDb } from '../src/db.js';
 import { buildApp } from '../src/server.js';
-import { MockTransferProvider } from '../src/services/mocks.js';
+import { NoMoneyMovementProvider } from '../src/services/mocks.js';
 import { PlaidBankProvider, createPlaidClient } from '../src/services/plaid.js';
 import type { PushSender } from '../src/services/providers.js';
 import { syncItem } from '../src/services/sync.js';
@@ -37,7 +37,7 @@ const { app, ctx } = await buildApp(
     db: openDb(':memory:'),
     config,
     bank: new PlaidBankProvider(plaid, undefined),
-    transfers: new MockTransferProvider(),
+    transfers: new NoMoneyMovementProvider(),
     push,
     webhookVerifier: { verify: async () => false },
     now: () => new Date(),
@@ -66,6 +66,16 @@ const customUser = {
         { date_transacted: yesterday, date_posted: today, amount: 62.18, description: 'KROGER #123', currency: 'USD' },
         { date_transacted: yesterday, date_posted: today, amount: 18.5, description: 'HARD ROCK CAFE', currency: 'USD' },
         { date_transacted: longAgo, date_posted: longAgo, amount: 100, description: 'BETMGM LLC', currency: 'USD' },
+      ],
+    },
+    {
+      // The user's vault: a high-yield savings account.
+      type: 'depository',
+      subtype: 'savings',
+      starting_balance: 1200,
+      transactions: [
+        { date_transacted: today, date_posted: today, amount: -50, description: 'TRANSFER FROM CHECKING', currency: 'USD' },
+        { date_transacted: today, date_posted: today, amount: 30, description: 'TRANSFER TO CHECKING', currency: 'USD' },
       ],
     },
   ],
@@ -98,6 +108,20 @@ const exchange = await app.inject({ method: 'POST', url: '/v1/plaid/exchange', h
 if (exchange.statusCode !== 201) throw new Error(`exchange failed: ${exchange.body}`);
 const itemId: string = exchange.json().itemId;
 console.log('  item', itemId);
+for (const a of exchange.json().accounts) {
+  console.log(`   ${a.type}/${a.subtype} ${a.name} ••${a.mask}  $${((a.currentCents ?? 0) / 100).toFixed(2)}`);
+}
+
+step('Choose the savings account as the vault, then redirect $50 (Redirect moves no money)');
+const savings = exchange.json().accounts.find((a: { subtype: string }) => a.subtype === 'savings');
+console.log('  ', (await app.inject({ method: 'PUT', url: '/v1/vault/account', headers, payload: { accountId: savings.id } })).json());
+const redirected = await app.inject({
+  method: 'POST',
+  url: '/v1/transfers/redirect',
+  headers,
+  payload: { amountCents: 5_000, idempotencyKey: 'sandbox-redirect-1' },
+});
+console.log('   redirect →', redirected.json().status);
 
 step('Sync transactions (waiting for Plaid to finish the first pull)');
 let result = { added: 0, modified: 0, removed: 0, gamblingCharges: 0 };
@@ -118,6 +142,9 @@ for (const r of rows) {
     `  ${r.date}  ${String(r.merchant_name ?? r.name).padEnd(22)} $${((r.amount_cents as number) / 100).toFixed(2).padStart(7)}  ${r.pending ? 'pending ' : ''}${String(r.category ?? '-').padEnd(36)} → ${flag}`,
   );
 }
+
+step('Vault after the sync (the $50 deposit should cover the redirect; the $30 out gets a check-in)');
+console.log('  ', (await app.inject({ method: 'GET', url: '/v1/vault', headers })).json());
 
 step('Summary from our API');
 console.log('  ', (await app.inject({ method: 'GET', url: '/v1/summary', headers })).json());

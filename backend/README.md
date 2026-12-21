@@ -5,13 +5,40 @@ The server behind the Redirect app. It:
 - links bank accounts through **Plaid** and receives new transactions by webhook;
 - **detects gambling charges** (Plaid's gambling category, card merchant codes,
   and known gambling merchants like DraftKings or `PAYPAL *FANDUEL`);
-- runs **mirror savings**: when a gambling charge posts, it moves a matching amount
-  into the user's emergency fund, with safety limits;
-- records **redirect** deposits from the app's intercept screen;
-- holds **withdrawals** for 72 hours, so an urge can't empty the fund in one go.
+- runs the **Redirect Vault** (see below): the user's own savings account, linked
+  with Plaid, whose balance is the vault total;
+- records **redirects** from the app's intercept screen and, with **mirror savings**
+  on, asks the user to match each gambling charge; deposits that reach the vault
+  tick them off;
+- **checks in** when money leaves the vault.
 
-Money transfers and push notifications are **mocked** until there's a bank partner
-and an APNs key. Everything else is real.
+Redirect doesn't hold or move money. Push notifications are mocked until there's
+an APNs key. Everything else is real.
+
+## The Redirect Vault
+
+`VAULT_MODE` (in `.env`) decides where saved money lives.
+
+**`linked_savings` (default, live now).** The vault is the user's own savings
+account. The app suggests opening a high-yield one at a separate online bank, with
+no debit card, so the money is out of easy reach. The user links it with Plaid
+and picks it as their vault (`PUT /v1/vault/account`). Then:
+
+- the vault total is that account's balance, refreshed on every sync;
+- a redirect or a mirrored gambling charge is saved as `pending` ("move $50 to
+  your vault"). When a deposit lands in the vault, it covers pending ones, oldest
+  first, which become `completed`;
+- when money leaves the vault, the user gets a supportive check-in;
+- withdrawals happen in the user's own bank app (`/v1/withdrawals` returns 409).
+
+**`custodial` (built, switched off).** A Redirect-held account at a partner bank,
+with the 72-hour withdrawal hold (`ledger.ts`, `releaseDueWithdrawals`). It needs a
+bank or banking-as-a-service partner, compliance work and legal advice before it
+can be turned on; then `MockTransferProvider` is replaced by the partner's API.
+
+**Later: investing.** Once there are users, the vault could offer simple,
+diversified investing (Acorns-style) through a licensed brokerage partner. That
+would be a third mode behind the same `/v1/vault` API, so the app barely changes.
 
 ## Run it locally
 
@@ -22,14 +49,16 @@ cd backend
 npm install
 cp .env.example .env      # then set ENCRYPTION_KEY (the file says how)
 npm run dev               # http://localhost:8080
-npm test                  # 39 tests
+npm test                  # 47 tests
 ```
 
 ### Check against Plaid's Sandbox
 
 `npm run sandbox-check` runs the real flow against Plaid's test bank: it creates a
-test login with gambling and everyday charges, links it through our API, syncs,
-and prints how each charge was classified, the mirror transfers, and the
+test login with a checking account (gambling and everyday charges) and a savings
+account, links it through our API, picks the savings account as the vault,
+redirects $50, syncs, and prints how each charge was classified, the vault (the $50
+deposit covers the redirect; a $30 withdrawal gets a check-in), and the
 notifications. It needs `PLAID_CLIENT_ID` and `PLAID_SECRET` (sandbox) in the
 environment. No real money or bank is involved.
 
@@ -49,12 +78,15 @@ sending the same key again returns the original result and never moves money twi
 | `GET /v1/summary` | Balance, held withdrawals, redirect and mirror counts, gambling spend in the last 30 days. |
 | `GET/PUT /v1/me/settings` | Mirror savings: `mirrorEnabled`, `mirrorPercent` (1–200), `mirrorDailyCapCents`. |
 | `PUT /v1/me/push-token` | Saves the device's APNs token. |
-| `DELETE /v1/me` | Deletes the account and revokes bank access. The fund must be withdrawn first. |
+| `DELETE /v1/me` | Deletes the account and revokes bank access. (Custodial mode: the fund must be withdrawn first.) |
 | `POST /v1/plaid/link-token` | Starts Plaid Link in the app. |
-| `POST /v1/plaid/exchange` | Finishes Plaid Link: `{ publicToken }`. |
-| `POST /v1/transfers/redirect` | "Save it instead": `{ amountCents, idempotencyKey }` ($1–$1,000). |
-| `POST /v1/withdrawals` | Requests a withdrawal; paid out after the hold. |
-| `POST /v1/withdrawals/:id/cancel` | Cancels a withdrawal still on hold. |
+| `POST /v1/plaid/exchange` | Finishes Plaid Link: `{ publicToken }`. Returns the connection's accounts. |
+| `GET /v1/accounts` | Linked accounts with their last-known balances. |
+| `PUT /v1/vault/account` | Picks the vault: `{ accountId }` (a savings or checking account). |
+| `GET /v1/vault` | The vault: account, balance, redirects waiting to be moved, redirects covered, last withdrawal. |
+| `POST /v1/transfers/redirect` | "Save it instead": `{ amountCents, idempotencyKey }` ($1–$1,000). Pending until a deposit reaches the vault. |
+| `POST /v1/withdrawals` | Custodial mode only: requests a withdrawal, paid out after the hold. |
+| `POST /v1/withdrawals/:id/cancel` | Custodial mode only: cancels a withdrawal still on hold. |
 | `GET /v1/ledger` | Deposit and withdrawal history. |
 | `GET /v1/transactions/gambling` | Gambling charges found in linked accounts. |
 | `POST /webhooks/plaid` | Plaid webhooks. Signatures are verified; unsigned calls are rejected. |
@@ -79,11 +111,12 @@ sending the same key again returns the original result and never moves money twi
 
 ## Before production
 
-- [ ] Real transfers: a bank partner (Plaid Transfer, Dwolla, or a banking-as-a-service
-      provider) that holds the emergency fund. Replace `MockTransferProvider`.
+- [ ] In the app: link checking and the vault account with Plaid Link, and show
+      the vault total and "move $X to your vault" reminders.
+- [ ] Optional: let the user's bank auto-transfer on a schedule, or add a payments
+      partner (Plaid Transfer, Dwolla) to move money for them, still never holding it.
 - [ ] Real push notifications: an APNs client to replace `LogPushSender`.
 - [ ] Sign in with Apple instead of anonymous device tokens; rate limiting.
 - [ ] Postgres instead of SQLite, and a job queue for webhook processing.
-- [ ] Check Premium (StoreKit) status before running mirror savings.
 - [ ] "Reconnect your bank" notifications for Plaid `ITEM` errors.
 - [ ] Hosting with HTTPS (e.g. Fly.io, Render, Railway).

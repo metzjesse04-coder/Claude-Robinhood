@@ -3,6 +3,7 @@ import { classifyTransaction } from '../detection/gambling.js';
 import { handleGamblingCharge } from './mirror.js';
 import type { AppContext, NormalizedTransaction } from './providers.js';
 import { getUser } from './users.js';
+import { processVaultTransactions, refreshAccounts } from './vault.js';
 
 export interface ItemRow {
   id: string;
@@ -97,5 +98,20 @@ export async function syncItem(ctx: AppContext, itemId: string) {
     await handleGamblingCharge(ctx, user, item, tx, label);
   }
 
-  return { added: added.length, modified: modified.length, removed: removed.length, gamblingCharges: candidates.length };
+  // Keep the vault balance current and react to money moving in or out of it.
+  try {
+    await refreshAccounts(ctx, item);
+  } catch (err) {
+    ctx.log.warn({ err, itemId: item.id }, 'could not refresh account balances');
+  }
+  const vault = await processVaultTransactions(ctx, user, [...added, ...modified]);
+
+  return {
+    added: added.length,
+    modified: modified.length,
+    removed: removed.length,
+    gamblingCharges: candidates.length,
+    vaultDeposits: vault.deposits,
+    vaultWithdrawals: vault.withdrawals,
+  };
 }

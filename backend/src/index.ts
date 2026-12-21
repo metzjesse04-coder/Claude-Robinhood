@@ -1,7 +1,12 @@
 import { loadConfig } from './config.js';
 import { openDb } from './db.js';
 import { releaseDueWithdrawals } from './services/ledger.js';
-import { LogPushSender, MockTransferProvider, UnconfiguredBankProvider } from './services/mocks.js';
+import {
+  LogPushSender,
+  MockTransferProvider,
+  NoMoneyMovementProvider,
+  UnconfiguredBankProvider,
+} from './services/mocks.js';
 import { PlaidBankProvider, PlaidWebhookVerifier, createPlaidClient } from './services/plaid.js';
 import type { BankDataProvider, WebhookVerifier } from './services/providers.js';
 import { buildApp } from './server.js';
@@ -22,7 +27,8 @@ const { app, ctx } = await buildApp({
   db,
   config,
   bank,
-  transfers: new MockTransferProvider(),
+  // linked_savings never moves money; custodial uses a (mock, for now) bank partner.
+  transfers: config.VAULT_MODE === 'custodial' ? new MockTransferProvider() : new NoMoneyMovementProvider(),
   push: new LogPushSender({
     info: (obj, msg) => console.log(msg, obj),
     warn: (obj, msg) => console.warn(msg, obj),
@@ -33,15 +39,18 @@ const { app, ctx } = await buildApp({
 });
 
 if (!plaidConfigured) app.log.warn('Plaid keys not set: bank linking is disabled.');
-app.log.warn('Using mock transfers and push notifications.');
+app.log.warn(`Vault mode: ${config.VAULT_MODE}. Push notifications are mocked.`);
 
-// Pay out withdrawals whose 72-hour hold has ended.
-const timer = setInterval(() => {
-  releaseDueWithdrawals(ctx).catch((err) => app.log.error({ err }, 'withdrawal release failed'));
-}, 60_000);
+// Custodial mode only: pay out withdrawals whose 72-hour hold has ended.
+const timer =
+  config.VAULT_MODE === 'custodial'
+    ? setInterval(() => {
+        releaseDueWithdrawals(ctx).catch((err) => app.log.error({ err }, 'withdrawal release failed'));
+      }, 60_000)
+    : undefined;
 
 const shutdown = async () => {
-  clearInterval(timer);
+  if (timer) clearInterval(timer);
   await app.close();
   db.close();
   process.exit(0);

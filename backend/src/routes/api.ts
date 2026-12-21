@@ -13,6 +13,7 @@ import {
 import type { AppContext } from '../services/providers.js';
 import type { ItemRow } from '../services/sync.js';
 import { createUser, findUserByToken, getUser, settingsToApi } from '../services/users.js';
+import { accountToApi, listAccounts, refreshAccounts, setVaultAccount, vaultSummary } from '../services/vault.js';
 
 const idempotencyKey = z.string().min(8).max(100);
 
@@ -71,7 +72,8 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
 
     /** Deletes the account (an App Store requirement). The fund must be empty first. */
     authed.delete('/v1/me', async (request, reply) => {
-      if (balanceCents(ctx, request.userId) > 0) {
+      // In linked-savings mode the money is in the user's own bank, so nothing blocks deletion.
+      if (ctx.config.VAULT_MODE === 'custodial' && balanceCents(ctx, request.userId) > 0) {
         return reply.code(409).send({
           error: 'fund_not_empty',
           message: 'Withdraw your emergency fund before deleting your account.',
@@ -102,9 +104,24 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
         )
         .run(id, request.userId, itemId, encrypt(accessToken, ctx.config.ENCRYPTION_KEY), ctx.now().toISOString());
       // Transactions arrive later: Plaid sends SYNC_UPDATES_AVAILABLE once the first pull is ready.
+      await refreshAccounts(ctx, { id, user_id: request.userId, access_token_enc: encrypt(accessToken, ctx.config.ENCRYPTION_KEY) })
+        .catch((err) => ctx.log.warn({ err, itemId: id }, 'could not load accounts'));
       reply.code(201);
-      return { itemId: id };
+      return { itemId: id, accounts: listAccounts(ctx, request.userId).map(accountToApi) };
     });
+
+    authed.get('/v1/accounts', async (request) => ({
+      accounts: listAccounts(ctx, request.userId).map(accountToApi),
+    }));
+
+    /** Picks which linked account is the user's Redirect Vault. */
+    authed.put('/v1/vault/account', async (request) => {
+      const { accountId } = z.object({ accountId: z.string().min(1) }).parse(request.body);
+      setVaultAccount(ctx, request.userId, accountId);
+      return vaultSummary(ctx, request.userId);
+    });
+
+    authed.get('/v1/vault', async (request) => vaultSummary(ctx, request.userId));
 
     /** "Save it instead" from the intercept screen. */
     authed.post('/v1/transfers/redirect', async (request, reply) => {
@@ -120,6 +137,12 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
     });
 
     authed.post('/v1/withdrawals', async (request, reply) => {
+      if (ctx.config.VAULT_MODE === 'linked_savings') {
+        return reply.code(409).send({
+          error: 'withdraw_at_bank',
+          message: 'Your vault is your own savings account. Move money out from your bank’s app.',
+        });
+      }
       const body = z.object({ amountCents: z.number().int().positive(), idempotencyKey }).parse(request.body);
       const { entry, created } = requestWithdrawal(ctx, {
         userId: request.userId,
@@ -182,10 +205,13 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
            FROM transactions WHERE user_id = ? AND is_gambling = 1 AND pending = 0 AND amount_cents > 0`,
         )
         .get(since, userId) as { spend30d: number; lastDate: string | null };
+      const vault = ctx.config.VAULT_MODE === 'linked_savings' ? vaultSummary(ctx, userId) : null;
       return {
-        balanceCents: balance,
-        heldWithdrawalCents: held,
-        availableToWithdrawCents: balance - held,
+        vault,
+        balanceCents: vault ? (vault.balanceCents ?? 0) : balance,
+        // Custodial mode only: in linked-savings mode withdrawals happen at the user's bank.
+        heldWithdrawalCents: vault ? 0 : held,
+        availableToWithdrawCents: vault ? (vault.balanceCents ?? 0) : balance - held,
         redirectCount: counts.redirects ?? 0,
         mirrorCount: counts.mirrors ?? 0,
         gamblingSpend30dCents: gambling.spend30d,
