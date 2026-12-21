@@ -39,9 +39,28 @@ enum GamblingDomains {
 
 /// Names of popular US betting apps, shown as a checklist next to Apple's app picker.
 enum GamblingApps {
-    static let common = [
-        "DraftKings", "FanDuel", "BetMGM", "Caesars Sportsbook", "ESPN BET", "Fanatics Sportsbook",
-        "bet365", "Hard Rock Bet", "BetRivers", "PrizePicks", "Underdog Fantasy", "Sleeper",
-        "Chumba Casino", "Stake", "Kalshi", "Polymarket",
+    struct Group: Identifiable {
+        let title: String
+        let apps: [String]
+        var id: String { title }
+    }
+
+    static let groups = [
+        Group(title: "Sportsbooks", apps: [
+            "DraftKings", "FanDuel", "BetMGM", "Caesars Sportsbook", "Fanatics Sportsbook", "bet365",
+            "theScore Bet", "ESPN BET", "Hard Rock Bet", "BetRivers", "Bally Bet", "betPARX", "Fliff", "Novig",
+        ]),
+        Group(title: "Prediction markets", apps: [
+            "Kalshi", "Polymarket", "ProphetX",
+        ]),
+        Group(title: "Fantasy & pick'em", apps: [
+            "PrizePicks", "Underdog Fantasy", "Sleeper", "DraftKings Pick6", "Betr", "Dabble", "ParlayPlay",
+        ]),
+        Group(title: "Casinos & sweepstakes", apps: [
+            "DraftKings Casino", "FanDuel Casino", "BetMGM Casino", "Caesars Palace Online", "Golden Nugget",
+            "Chumba Casino", "Stake", "Pulsz", "WOW Vegas", "McLuck", "High 5 Casino",
+        ]),
     ]
+
+    static var common: [String] { groups.flatMap(\.apps) }
 }

@@ -17,23 +17,42 @@ struct BettingAppPicker: View {
         NavigationStack {
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(copied.map { "Copied “\($0)”. Tap the search bar below, then Paste." }
-                         ?? "Tap a name to copy it, then paste it into the search bar below and tick the app.")
+                    Text(copied.map { "Copied “\($0)”. Tap Search, then tap it again and choose Paste." }
+                         ?? "Tap a name to copy it, then paste it into Search and tick the app.")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(copied == nil ? Theme.ink : Theme.accentDeep)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .animation(.easeInOut(duration: 0.2), value: copied)
 
                     ScrollView {
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-                            ForEach(GamblingApps.common, id: \.self) { name in
-                                chip(name)
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(GamblingApps.groups) { group in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(group.title.uppercased())
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(Theme.muted)
+                                    LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+                                        ForEach(group.apps, id: \.self) { name in
+                                            chip(name)
+                                        }
+                                    }
+                                }
                             }
                         }
+                        .padding(.bottom, 4)
                     }
-                    .frame(maxHeight: 132)
+                    .scrollIndicators(.visible)
+                    .frame(maxHeight: 230)
 
-                    Text("Most betting apps are under **Sports** or **Games** if you'd rather browse.")
+                    HStack {
+                        Text("\(lookedUp.count) of \(GamblingApps.common.count) looked up")
+                        Spacer()
+                        Label("Scroll for more", systemImage: "arrow.down")
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.accentDeep)
+
+                    Text("Only apps on this phone show up. Most betting apps are under **Sports** or **Games** if you'd rather browse.")
                         .font(.caption).foregroundStyle(Theme.muted)
                 }
                 .padding(16)
