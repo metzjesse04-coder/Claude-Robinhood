@@ -36,3 +36,12 @@ enum GamblingDomains {
         "crowncoinscasino.com",
     ]
 }
+
+/// Names of popular US betting apps, shown as a checklist next to Apple's app picker.
+enum GamblingApps {
+    static let common = [
+        "DraftKings", "FanDuel", "BetMGM", "Caesars Sportsbook", "ESPN BET", "Fanatics Sportsbook",
+        "bet365", "Hard Rock Bet", "BetRivers", "PrizePicks", "Underdog Fantasy", "Sleeper",
+        "Chumba Casino", "Stake", "Kalshi", "Polymarket",
+    ]
+}

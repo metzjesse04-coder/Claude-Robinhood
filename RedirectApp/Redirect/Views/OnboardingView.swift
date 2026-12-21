@@ -58,6 +58,7 @@ private struct BlockAppsStep: View {
                 .foregroundStyle(Theme.muted)
 
             if !screenTime.isAuthorized {
+                PermissionHint()
                 Button("Allow Screen Time access") {
                     Task { await screenTime.requestAuthorization() }
                 }
@@ -73,6 +74,8 @@ private struct BlockAppsStep: View {
                 }
                 .buttonStyle(PrimaryButtonStyle(background: Theme.card, foreground: Theme.ink))
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border))
+
+                AppsToLookFor()
             }
 
             if let error = screenTime.lastError {
@@ -90,6 +93,52 @@ private struct BlockAppsStep: View {
         .onChange(of: showPicker) { isShowing in
             if !isShowing { screenTime.saveAndApply() }
         }
+    }
+}
+
+/// iOS's own permission box can't be restyled, so show people which button to tap.
+private struct PermissionHint: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Next, iOS asks for permission. Tap **Continue**.")
+                .font(.subheadline)
+            HStack(spacing: 0) {
+                Text("Continue")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .background(Theme.accentSoft)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.accent, lineWidth: 2).padding(3))
+                Divider()
+                Text("Don't Allow")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity, minHeight: 40)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
+            Text("Redirect only uses this to pause the apps you choose. It can't see your messages, photos or what you do in other apps.")
+                .font(.caption).foregroundStyle(Theme.muted)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Apple won't let apps pick other apps on the user's behalf, so list the usual
+/// suspects to search for in the picker.
+private struct AppsToLookFor: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Look for these in the list (use the search bar):")
+                .font(.subheadline.weight(.semibold))
+            Text(GamblingApps.common.joined(separator: " · "))
+                .font(.footnote).foregroundStyle(Theme.muted)
+            Text("Common betting websites are already blocked for you.")
+                .font(.caption).foregroundStyle(Theme.muted)
+        }
+        .card()
     }
 }
 
