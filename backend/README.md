@@ -25,6 +25,14 @@ npm run dev               # http://localhost:8080
 npm test                  # 39 tests
 ```
 
+### Check against Plaid's Sandbox
+
+`npm run sandbox-check` runs the real flow against Plaid's test bank: it creates a
+test login with gambling and everyday charges, links it through our API, syncs,
+and prints how each charge was classified, the mirror transfers, and the
+notifications. It needs `PLAID_CLIENT_ID` and `PLAID_SECRET` (sandbox) in the
+environment. No real money or bank is involved.
+
 To use real bank linking, add sandbox keys from https://dashboard.plaid.com to `.env`.
 Plaid needs a public HTTPS URL to send webhooks to (`PLAID_WEBHOOK_URL`); for local
 testing a tunnel such as ngrok or Cloudflare Tunnel works.
