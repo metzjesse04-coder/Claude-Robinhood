@@ -73,7 +73,9 @@ struct HomeView: View {
                 Text([account.name, account.mask.map { "••\($0)" }].compactMap { $0 }.joined(separator: " "))
                     .font(.caption).foregroundStyle(Theme.mutedOnDark)
             }
-            if let awaiting = vault.vault?.awaitingTransferCents, awaiting > 0 {
+            if let autosave = vault.autosave, vault.autosaveOn {
+                autosaveStatus(autosave)
+            } else if let awaiting = vault.vault?.awaitingTransferCents, awaiting > 0 {
                 Label("Move \(Money.format(cents: awaiting)) from checking to your vault. We'll tick it off when it arrives.",
                       systemImage: "arrow.right.circle")
                     .font(.caption.weight(.semibold))
@@ -88,6 +90,28 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(.white)
         .background(Theme.ink, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func autosaveStatus(_ autosave: Autosave) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if autosave.inTransitCents > 0 {
+                Label("\(Money.format(cents: autosave.inTransitCents)) on its way to your vault", systemImage: "arrow.right.circle")
+            }
+            if autosave.queuedCents > 0 {
+                Label("\(Money.format(cents: autosave.queuedCents)) moves \(autosave.nextSweepText)", systemImage: "calendar")
+            }
+            if autosave.inTransitCents == 0 && autosave.queuedCents == 0 {
+                Label("Automatic saving is on", systemImage: "checkmark.seal")
+            }
+            if let kept = vault.vault?.redirectedCents, kept > 0 {
+                Text("\(Money.format(cents: kept)) redirected so far")
+                    .foregroundStyle(Theme.mutedOnDark)
+            }
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(Theme.mint)
+        .padding(.top, 4)
     }
 
     private var setUpVaultCard: some View {

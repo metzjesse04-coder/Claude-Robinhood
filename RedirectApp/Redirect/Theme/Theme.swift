@@ -62,6 +62,18 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
+/// A lighter button: green text on soft green.
+struct SecondaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(Theme.accentSoft.opacity(configuration.isPressed ? 0.7 : 1))
+            .foregroundStyle(Theme.accentDeep)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
 /// A two-or-more option switch in the app's colors: the chosen option is filled
 /// green with white text, the others are dark text on soft green, readable in any mode.
 struct PillPicker<Value: Hashable>: View {

@@ -24,6 +24,50 @@ struct VaultSummary: Codable, Equatable {
     /// Redirects covered by deposits that reached the vault.
     let redirectedCents: Int
     let lastWithdrawal: Withdrawal?
+    /// Automatic saving (missing from older servers).
+    let autosave: Autosave?
+}
+
+/// Automatic saving: once a week, the week's saves move from checking to the vault.
+struct Autosave: Codable, Equatable {
+    struct Account: Codable, Equatable {
+        let id: String
+        let name: String
+        let mask: String?
+        var label: String { mask.map { "\(name) ••\($0)" } ?? name }
+    }
+    struct Sweep: Codable, Equatable {
+        let amountCents: Int
+        let status: String
+        let note: String?
+        let date: String
+    }
+
+    /// The server can move money (a payments provider is set up).
+    let available: Bool
+    /// Test system only: "Run this week's transfer now" is allowed.
+    let canRunNow: Bool?
+    let enabled: Bool
+    let consentVersion: String
+    let fromAccount: Account?
+    let nextSweepAt: String
+    /// Saved this week; moves at `nextSweepAt`.
+    let queuedCents: Int
+    /// Already on its way to the vault.
+    let inTransitCents: Int
+    let lastSweep: Sweep?
+
+    var nextSweepDate: Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: nextSweepAt) ?? ISO8601DateFormatter().date(from: nextSweepAt)
+    }
+
+    /// "Friday, Dec 25"
+    var nextSweepText: String {
+        guard let date = nextSweepDate else { return "this Friday" }
+        return date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+    }
 }
 
 struct BankAccount: Codable, Identifiable, Equatable {
@@ -90,10 +134,28 @@ actor RedirectAPI {
 
     // MARK: Endpoints
 
-    func createLinkToken() async throws -> String {
+    /// `forAutosave`: asks the bank for transfer permission and shows only checking and savings.
+    func createLinkToken(forAutosave: Bool = false) async throws -> String {
         struct Response: Decodable { let linkToken: String }
-        let response: Response = try await send("POST", "/v1/plaid/link-token")
+        let response: Response = try await send("POST", "/v1/plaid/link-token",
+                                                body: ["purpose": forAutosave ? "autosave" : "general"])
         return response.linkToken
+    }
+
+    func enableAutosave(fromAccountId: String, legalName: String, consentVersion: String) async throws -> Autosave {
+        try await send("PUT", "/v1/autosave", body: [
+            "enabled": true, "fromAccountId": fromAccountId,
+            "legalName": legalName, "consentVersion": consentVersion,
+        ])
+    }
+
+    func disableAutosave() async throws -> Autosave {
+        try await send("PUT", "/v1/autosave", body: ["enabled": false])
+    }
+
+    /// Test system only: runs this week's transfer now.
+    func runSweepNow() async throws -> Autosave {
+        try await send("POST", "/v1/autosave/run-now")
     }
 
     func exchange(publicToken: String) async throws -> [BankAccount] {

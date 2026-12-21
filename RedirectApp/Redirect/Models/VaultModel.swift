@@ -3,7 +3,9 @@ import LinkKit
 import UIKit
 
 /// The Redirect Vault: the user's own savings account, linked with Plaid.
-/// Redirect shows its balance and tracks redirects; it never moves money.
+/// Redirect shows its balance and tracks redirects. With automatic saving on,
+/// a payments provider moves each week's saves from the user's checking to the
+/// vault in one transfer; Redirect itself never holds the money.
 @MainActor
 final class VaultModel: ObservableObject {
     @Published private(set) var vault: VaultSummary?
@@ -20,6 +22,12 @@ final class VaultModel: ObservableObject {
     var vaultAccount: VaultSummary.Account? { vault?.account }
     /// The vault's real balance, once a vault account is chosen.
     var balanceCents: Int? { vault?.account == nil ? nil : vault?.balanceCents }
+    var autosave: Autosave? { vault?.autosave }
+    var autosaveOn: Bool { autosave?.enabled == true && vault?.account != nil }
+    /// Checking accounts the user could save from (never the vault itself).
+    var checkingAccounts: [BankAccount] {
+        accounts.filter { $0.subtype == "checking" && !$0.isVault }
+    }
     var depositAccounts: [BankAccount] {
         accounts.filter(\.canBeVault).sorted { ($0.isSavings ? 0 : 1, $0.name) < ($1.isSavings ? 0 : 1, $1.name) }
     }
@@ -36,12 +44,13 @@ final class VaultModel: ObservableObject {
     }
 
     /// Opens Plaid Link so the user can sign in to their bank.
-    func linkBank() async {
+    /// `forAutosave`: links a checking account that Redirect may move money from.
+    func linkBank(forAutosave: Bool = false) async {
         guard isAvailable, !isBusy else { return }
         isBusy = true
         errorMessage = nil
         do {
-            let token = try await api.createLinkToken()
+            let token = try await api.createLinkToken(forAutosave: forAutosave)
             var configuration = LinkTokenConfiguration(token: token) { [weak self] success in
                 Task { await self?.finishLink(publicToken: success.publicToken) }
             }
@@ -90,6 +99,48 @@ final class VaultModel: ObservableObject {
             errorMessage = error.localizedDescription
         }
     }
+
+    /// Turns on automatic saving from the chosen checking account.
+    func enableAutosave(from account: BankAccount, legalName: String) async -> Bool {
+        isBusy = true
+        errorMessage = nil
+        defer { isBusy = false }
+        do {
+            _ = try await api.enableAutosave(fromAccountId: account.id, legalName: legalName,
+                                             consentVersion: Self.autosaveConsentVersion)
+            vault = try await api.sync()
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func disableAutosave() async {
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            _ = try await api.disableAutosave()
+            vault = try await api.sync()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Test system only: runs this week's transfer now.
+    func runSweepNow() async {
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            _ = try await api.runSweepNow()
+            vault = try await api.sync()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Must match AUTOSAVE_CONSENT_VERSION on the server; bump both when the wording changes.
+    static let autosaveConsentVersion = "2026-12-21"
 
     /// Records a redirect so it shows as "waiting to move" until the deposit lands.
     func recordRedirect(cents: Int) async {

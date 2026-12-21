@@ -12,6 +12,7 @@ struct InterceptView: View {
     @State private var savedAmount: Int?
     @State private var showCooldown = false
     @State private var errorMessage: String?
+    @State private var showAutosaveSetup = false
 
     private let amounts = [10, 25, 50, 100]
 
@@ -136,14 +137,36 @@ struct InterceptView: View {
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.muted)
 
-            if let account = vault.vaultAccount {
+            if let autosave = vault.autosave, vault.autosaveOn {
+                // Automatic saving: nothing else to do.
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("One more step", systemImage: "arrow.right.circle.fill")
+                    Label("On its way", systemImage: "checkmark.circle.fill")
                         .font(.headline).foregroundStyle(Theme.accent)
-                    Text("Open your bank's app and move $\(dollars) from checking to \(account.name)\(account.mask.map { " ••\($0)" } ?? ""). Redirect never moves money itself; we'll tick this off when it arrives.")
+                    Text("Nothing else to do. On **\(autosave.nextSweepText)**, \(Money.format(cents: max(autosave.queuedCents, dollars * 100))) moves from \(autosave.fromAccount?.label ?? "your checking") to your vault in one transfer.")
                         .font(.subheadline)
                 }
                 .card()
+            } else if let account = vault.vaultAccount {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("One more step", systemImage: "arrow.right.circle.fill")
+                        .font(.headline).foregroundStyle(Theme.accent)
+                    Text("Move $\(dollars) from checking to \(account.name)\(account.mask.map { " ••\($0)" } ?? "") in your bank's app. We'll tick it off when it arrives.")
+                        .font(.subheadline)
+                    if vault.autosave?.available == true {
+                        Button {
+                            showAutosaveSetup = true
+                        } label: {
+                            Label("Do this for me every week", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        Text("Set it up once, and your saves move to your vault automatically.")
+                            .font(.caption).foregroundStyle(Theme.muted)
+                    }
+                }
+                .card()
+                .sheet(isPresented: $showAutosaveSetup) {
+                    VaultSetupView(scrollToAutosave: true).environmentObject(vault)
+                }
             } else {
                 HStack {
                     stat("Emergency fund", Money.format(cents: model.balanceCents))

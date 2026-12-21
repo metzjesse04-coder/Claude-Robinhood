@@ -1,17 +1,25 @@
 import SwiftUI
 
-/// Three steps to a Redirect Vault: open a separate high-yield savings account,
-/// link your banks with Plaid, and pick which account is the vault.
+/// Setting up a Redirect Vault: open a separate high-yield savings account,
+/// link your banks with Plaid, pick which account is the vault, and (optionally)
+/// turn on automatic saving from a checking account.
 struct VaultSetupView: View {
     @EnvironmentObject private var vault: VaultModel
     @Environment(\.dismiss) private var dismiss
     @AppStorage("vault.openedSavings") private var openedSavings = false
+    /// Opened from "Do this for me every week": jump straight to step 4.
+    private let scrollToAutosave: Bool
+
+    init(scrollToAutosave: Bool = false) {
+        self.scrollToAutosave = scrollToAutosave
+    }
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Your vault is a savings account in your name. Redirect shows its balance and tracks what you redirect. It never holds or moves your money.")
+                    Text("Your vault is a savings account in your name. Redirect shows its balance and tracks what you save. It never keeps your money.")
                         .foregroundStyle(Theme.muted)
 
                     step(1, "Open a high-yield savings account", done: openedSavings) {
@@ -52,11 +60,26 @@ struct VaultSetupView: View {
                         }
                     }
 
+                    if vault.vaultAccount != nil, vault.autosave?.available == true {
+                        step(4, "Save automatically", done: vault.autosaveOn) {
+                            AutosaveSection()
+                        }
+                        .id("autosave")
+                    }
+
                     if let error = vault.errorMessage {
                         Text(error).font(.footnote).foregroundStyle(.red)
                     }
                 }
                 .padding(20)
+            }
+            .onAppear {
+                if scrollToAutosave {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        withAnimation { proxy.scrollTo("autosave", anchor: .top) }
+                    }
+                }
+            }
             }
             .background(Theme.ground.ignoresSafeArea())
             .foregroundStyle(Theme.ink)
