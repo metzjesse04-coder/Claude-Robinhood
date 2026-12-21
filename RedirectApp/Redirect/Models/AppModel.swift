@@ -19,7 +19,7 @@ final class AppModel: ObservableObject {
     @Published var whatIfEnabled = false {
         didSet {
             if whatIfEnabled && !whatIfTouched {
-                whatIfWeekly = Self.suggestedWhatIf(pace: pace.weekly)
+                whatIfWeekly = Self.suggestedWhatIf(pace: baselineWeekly)
             }
         }
     }
@@ -27,6 +27,11 @@ final class AppModel: ObservableObject {
         didSet { whatIfTouched = true }
     }
     private var whatIfTouched = false
+    /// What they used to bet in a typical week, if they told us. Fills the
+    /// projection before there's any real saving history.
+    @Published var betEstimateWeekly: Double? {
+        didSet { UserDefaults.standard.set(betEstimateWeekly, forKey: "betEstimateWeekly") }
+    }
     @Published var years: Double = 40
     @Published var ratePercent: Double = 7
 
@@ -46,6 +51,7 @@ final class AppModel: ObservableObject {
             store.deposits = [Deposit(date: store.streakStart ?? Date(), cents: store.balanceCents)]
         }
         self.deposits = store.deposits
+        self.betEstimateWeekly = UserDefaults.standard.object(forKey: "betEstimateWeekly") as? Double
     }
 
     // MARK: Derived values
@@ -56,8 +62,17 @@ final class AppModel: ObservableObject {
     /// What they've actually been redirecting per week lately.
     var pace: Projection.Pace { Projection.weeklyPace(deposits: deposits) }
 
+    /// True until they've saved something, while we use what they told us they used to bet.
+    var usingBetEstimate: Bool { pace.weekly == 0 && betEstimateWeekly != nil }
+
+    /// Their real pace once they've saved; before that, what they used to bet.
+    var baselineWeekly: Double { pace.weekly > 0 ? pace.weekly : (betEstimateWeekly ?? 0) }
+
+    /// Nothing to project yet: no savings history and no estimate.
+    var needsBetEstimate: Bool { pace.weekly == 0 && betEstimateWeekly == nil }
+
     /// The weekly amount the projection uses right now.
-    var weeklyDollars: Double { whatIfEnabled ? whatIfWeekly : pace.weekly }
+    var weeklyDollars: Double { whatIfEnabled ? whatIfWeekly : baselineWeekly }
 
     /// Year-by-year projection for the chart (year 0 = today).
     var chartPoints: [Projection.Point] {
@@ -67,7 +82,7 @@ final class AppModel: ObservableObject {
 
     /// The same projection at their real pace, drawn for comparison in what-if mode.
     var pacePoints: [Projection.Point] {
-        Projection.yearly(principal: balance, weekly: pace.weekly,
+        Projection.yearly(principal: balance, weekly: baselineWeekly,
                           annualRatePercent: ratePercent, years: yearsInt)
     }
 

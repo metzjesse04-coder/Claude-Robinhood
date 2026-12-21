@@ -61,3 +61,35 @@ struct PrimaryButtonStyle: ButtonStyle {
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
+
+/// A two-or-more option switch in the app's colors: the chosen option is filled
+/// green with white text, the others are dark text on soft green, readable in any mode.
+struct PillPicker<Value: Hashable>: View {
+    let options: [(value: Value, label: String)]
+    @Binding var selection: Value
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(options.indices, id: \.self) { index in
+                let option = options[index]
+                let isSelected = option.value == selection
+                Button {
+                    selection = option.value
+                } label: {
+                    Text(option.label)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .foregroundStyle(isSelected ? Color.white : Theme.accentDeep)
+                        .background(isSelected ? Theme.accent : Color.clear, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
+            }
+        }
+        .padding(4)
+        .background(Theme.accentSoft, in: Capsule())
+        .animation(.easeInOut(duration: 0.2), value: selection)
+    }
+}

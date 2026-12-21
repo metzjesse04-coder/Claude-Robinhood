@@ -19,25 +19,27 @@ struct ProjectionCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             modePicker
-            headline
-            chart
-            legend
-            controls
+            if model.needsBetEstimate && !model.whatIfEnabled {
+                BetEstimatePrompt()
+            } else {
+                headline
+                chart
+                legend
+                controls
+            }
             Text("Estimates only, not guaranteed. 4% reflects a high-yield savings rate; 7% reflects long-run stock index averages, which can lose value.")
                 .font(.caption2).foregroundStyle(Theme.muted)
         }
         .card()
         .animation(.easeInOut(duration: 0.25), value: model.whatIfEnabled)
+        .animation(.easeInOut(duration: 0.25), value: model.betEstimateWeekly)
     }
 
     // MARK: Pieces
 
     private var modePicker: some View {
-        Picker("Projection", selection: $model.whatIfEnabled) {
-            Text("My pace").tag(false)
-            Text("What if I add more").tag(true)
-        }
-        .pickerStyle(.segmented)
+        PillPicker(options: [(false, "My pace"), (true, "What if I add more")],
+                   selection: $model.whatIfEnabled)
     }
 
     private var headline: some View {
@@ -51,8 +53,9 @@ struct ProjectionCard: View {
                 Text("You put in \(Money.format(shown.contributed)) · growth adds \(Money.format(shown.growth))")
                     .font(.footnote).foregroundStyle(Theme.muted)
             }
-            if model.whatIfEnabled, selectedYear == nil, let total = shown?.total, total > paceAtHorizon {
-                Label("\(Money.format(total - paceAtHorizon)) more than your current pace", systemImage: "arrow.up.right")
+            if model.whatIfEnabled, selectedYear == nil, model.baselineWeekly > 0,
+               let total = shown?.total, total > paceAtHorizon {
+                Label("\(Money.format(total - paceAtHorizon)) more than \(model.usingBetEstimate ? "what you used to bet" : "your current pace")", systemImage: "arrow.up.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Theme.accentDeep)
                     .padding(.horizontal, 10).padding(.vertical, 5)
@@ -67,6 +70,9 @@ struct ProjectionCard: View {
         let when = year == 0 ? "Today" : "In \(year) year\(year == 1 ? "" : "s")"
         if model.whatIfEnabled {
             return "\(when), adding \(Money.format(model.whatIfWeekly)) a week"
+        }
+        if model.usingBetEstimate {
+            return "\(when), if you save the \(Money.format(model.baselineWeekly)) a week you used to bet"
         }
         return model.pace.weekly > 0 ? "\(when), at your current pace" : "\(when), with what you've saved so far"
     }
@@ -120,11 +126,11 @@ struct ProjectionCard: View {
         .chartXScale(domain: 0...max(1, model.yearsInt))
         .chartXAxis {
             AxisMarks(values: xTicks) { value in
-                AxisValueLabel {
-                    if let year = value.as(Int.self) {
-                        Text(year == 0 ? "Now" : "\(year)y")
-                    }
+                let year = value.as(Int.self) ?? 0
+                AxisValueLabel(anchor: year == 0 ? .topLeading : (year == model.yearsInt ? .topTrailing : .top)) {
+                    Text(year == 0 ? "Now" : "\(year)y")
                 }
+                .foregroundStyle(Theme.muted)
             }
         }
         .chartYAxis {
@@ -136,6 +142,7 @@ struct ProjectionCard: View {
                         Text(Money.compact(dollars))
                     }
                 }
+                .foregroundStyle(Theme.muted)
             }
         }
         .chartOverlay { proxy in
@@ -175,7 +182,7 @@ struct ProjectionCard: View {
             if model.whatIfEnabled {
                 HStack(spacing: 6) {
                     Rectangle().fill(Theme.muted).frame(width: 12, height: 1.5)
-                    Text("Your pace")
+                    Text(model.usingBetEstimate ? "What you used to bet" : "Your pace")
                 }
             }
         }
@@ -208,7 +215,15 @@ struct ProjectionCard: View {
                     .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 10))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    if model.pace.weekly > 0 {
+                    if model.usingBetEstimate {
+                        Text("Based on the \(Money.format(model.baselineWeekly)) a week you used to bet")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Once you start saving, this follows what you really put in.")
+                            .font(.caption).foregroundStyle(Theme.muted)
+                        Button("Change amount") { model.betEstimateWeekly = nil }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
+                    } else if model.pace.weekly > 0 {
                         Text("You're redirecting about \(Money.format(model.pace.weekly)) a week")
                             .font(.subheadline.weight(.semibold))
                         Text("Based on your last \(model.pace.weeks) week\(model.pace.weeks == 1 ? "" : "s"). Updates automatically as you save.")
@@ -236,11 +251,69 @@ struct ProjectionCard: View {
 
         VStack(alignment: .leading, spacing: 6) {
             Text("Assumed return").font(.subheadline.weight(.semibold))
-            Picker("Assumed return", selection: $model.ratePercent) {
-                Text("4% · Savings").tag(4.0)
-                Text("7% · Index fund").tag(7.0)
-            }
-            .pickerStyle(.segmented)
+            PillPicker(options: [(4.0, "4% · Savings"), (7.0, "7% · Index fund")],
+                       selection: $model.ratePercent)
         }
+    }
+}
+
+/// Shown before there's any saving history: asks what they used to bet, so the
+/// projection starts from something real instead of an empty chart.
+struct BetEstimatePrompt: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var custom = 75.0
+    @State private var showCustom = false
+
+    private let amounts: [Double] = [10, 25, 50, 100, 250, 500]
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("See what your betting money could become")
+                    .font(.title3.bold())
+                Text("About how much did you bet in a typical week? Just a rough guess. It stays on your phone.")
+                    .font(.subheadline).foregroundStyle(Theme.muted)
+            }
+
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(amounts, id: \.self) { amount in
+                    Button {
+                        model.betEstimateWeekly = amount
+                    } label: {
+                        Text(Money.format(amount))
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .foregroundStyle(Theme.accentDeep)
+                            .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if showCustom {
+                Stepper(value: $custom, in: 5...5_000, step: 5) {
+                    Text("\(Money.format(custom)) a week").font(.headline).monospacedDigit()
+                }
+                Button("Use \(Money.format(custom)) a week") { model.betEstimateWeekly = custom }
+                    .buttonStyle(PrimaryButtonStyle())
+            } else {
+                Button("Another amount") { showCustom = true }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(minHeight: 44)
+            }
+
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles").foregroundStyle(Theme.accent).accessibilityHidden(true)
+                Text("Example: $50 a week, saved instead of bet, could grow to about \(Money.format(example)) in 20 years.")
+                    .font(.caption).foregroundStyle(Theme.muted)
+            }
+        }
+    }
+
+    private var example: Double {
+        Projection.futureValue(principal: 0, monthlyContribution: Projection.monthlyContribution(fromWeekly: 50),
+                               annualRatePercent: model.ratePercent, years: 20)
     }
 }

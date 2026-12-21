@@ -13,6 +13,9 @@ struct RedirectApp: App {
                 .environmentObject(model)
                 .environmentObject(screenTime)
                 .tint(Theme.accent)
+                // The design is light; without this, dark-mode phones get white
+                // text on Apple's controls over our light backgrounds.
+                .preferredColorScheme(.light)
         }
     }
 }
