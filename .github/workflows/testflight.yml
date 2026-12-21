@@ -40,8 +40,8 @@ jobs:
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
       # Every upload needs a higher build number than the last one.
       BUILD_NUMBER: ${{ github.run_number }}
-      # The backend's https address (repository variable, not a secret). Empty hides bank linking.
-      REDIRECT_API_URL: ${{ vars.REDIRECT_API_URL }}
+      # The backend's https address (not a secret). A repository variable can override it.
+      REDIRECT_API_URL: ${{ vars.REDIRECT_API_URL || 'https://redirect-backend-ysjo.onrender.com' }}
 
     steps:
       - uses: actions/checkout@v4

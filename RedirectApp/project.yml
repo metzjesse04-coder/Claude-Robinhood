@@ -43,9 +43,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jessemetz.redirect
-        # The backend's address, e.g. https://redirect-backend.onrender.com
-        # Empty hides bank linking. CI can override it per build.
-        REDIRECT_API_URL: ""
+        # The backend's address (Render). Empty hides bank linking. CI can override it.
+        REDIRECT_API_URL: "https://redirect-backend-ysjo.onrender.com"
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     entitlements:

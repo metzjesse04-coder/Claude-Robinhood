@@ -28,6 +28,9 @@ services:
       # sandbox (Plaid's fake banks) until Plaid approves production access.
       - key: PLAID_ENV
         value: sandbox
+      # Where Plaid sends "new transactions" notices.
+      - key: PLAID_WEBHOOK_URL
+        value: https://redirect-backend-ysjo.onrender.com/webhooks/plaid
       - key: PLAID_CLIENT_ID
         sync: false
       - key: PLAID_SECRET
