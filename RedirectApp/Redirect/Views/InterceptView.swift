@@ -4,6 +4,7 @@ import LocalAuthentication
 /// The full intercept, opened from the shield's "Save it in Redirect" notification.
 struct InterceptView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var vault: VaultModel
     @Environment(\.dismiss) private var dismiss
 
     @State private var amount = 50
@@ -75,7 +76,9 @@ struct InterceptView: View {
                 Button {
                     Task { await send() }
                 } label: {
-                    if isSending { ProgressView().tint(Theme.ink) } else { Text("Send $\(amount) to my emergency fund") }
+                    if isSending { ProgressView().tint(Theme.ink) } else {
+                        Text(vault.vaultAccount == nil ? "Send $\(amount) to my emergency fund" : "Save $\(amount) in my vault")
+                    }
                 }
                 .buttonStyle(PrimaryButtonStyle(background: Theme.mint, foreground: Theme.ink))
                 .disabled(isSending)
@@ -133,11 +136,21 @@ struct InterceptView: View {
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.muted)
 
-            HStack {
-                stat("Emergency fund", Money.format(cents: model.balanceCents))
-                stat("Urges redirected", "\(model.redirects)")
+            if let account = vault.vaultAccount {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("One more step", systemImage: "arrow.right.circle.fill")
+                        .font(.headline).foregroundStyle(Theme.accent)
+                    Text("Open your bank's app and move $\(dollars) from checking to \(account.name)\(account.mask.map { " ••\($0)" } ?? ""). Redirect never moves money itself; we'll tick this off when it arrives.")
+                        .font(.subheadline)
+                }
+                .card()
+            } else {
+                HStack {
+                    stat("Emergency fund", Money.format(cents: model.balanceCents))
+                    stat("Urges redirected", "\(model.redirects)")
+                }
+                .card()
             }
-            .card()
 
             Spacer()
             Button("Back to home") { dismiss() }
@@ -165,6 +178,7 @@ struct InterceptView: View {
         defer { isSending = false }
         do {
             try await model.redirect(cents: amount * 100)
+            await vault.recordRedirect(cents: amount * 100)
             savedAmount = amount
         } catch {
             errorMessage = error.localizedDescription

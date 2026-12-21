@@ -25,13 +25,20 @@ struct MainTabView: View {
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var screenTime: ScreenTimeManager
+    @EnvironmentObject private var vault: VaultModel
+    @State private var showVaultSetup = false
     let openProtection: () -> Void
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header
-                balanceCard
+                if vault.vaultAccount != nil {
+                    vaultCard
+                } else {
+                    balanceCard
+                    if vault.isAvailable { setUpVaultCard }
+                }
                 urgeButton
                 protectionStatus
                 ProjectionCard()
@@ -46,6 +53,63 @@ struct HomeView: View {
         }
         .background(Theme.ground.ignoresSafeArea())
         .foregroundStyle(Theme.ink)
+        .refreshable { await vault.refresh() }
+        .sheet(isPresented: $showVaultSetup) { VaultSetupView().environmentObject(vault) }
+    }
+
+    /// The real balance of the user's own savings account.
+    private var vaultCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Your Redirect Vault").font(.footnote).foregroundStyle(Theme.mutedOnDark)
+                Spacer()
+                Button { showVaultSetup = true } label: {
+                    Image(systemName: "gearshape").foregroundStyle(Theme.mutedOnDark)
+                }
+                .accessibilityLabel("Vault settings")
+            }
+            Text(vault.balanceCents.map { Money.format(cents: $0) } ?? "—").font(Theme.display(40))
+            if let account = vault.vaultAccount {
+                Text([account.name, account.mask.map { "••\($0)" }].compactMap { $0 }.joined(separator: " "))
+                    .font(.caption).foregroundStyle(Theme.mutedOnDark)
+            }
+            if let awaiting = vault.vault?.awaitingTransferCents, awaiting > 0 {
+                Label("Move \(Money.format(cents: awaiting)) from checking to your vault. We'll tick it off when it arrives.",
+                      systemImage: "arrow.right.circle")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.mint)
+                    .padding(.top, 4)
+            } else if let kept = vault.vault?.redirectedCents, kept > 0 {
+                Text("\(Money.format(cents: kept)) redirected so far")
+                    .font(.caption).foregroundStyle(Theme.mutedOnDark)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(.white)
+        .background(Theme.ink, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private var setUpVaultCard: some View {
+        Button { showVaultSetup = true } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "building.columns.fill")
+                    .font(.title3)
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 44, height: 44)
+                    .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Set up your Redirect Vault").font(.subheadline.weight(.semibold))
+                    Text("Link a savings account so your fund is real money that earns interest.")
+                        .font(.footnote).foregroundStyle(Theme.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(Theme.muted).accessibilityHidden(true)
+            }
+            .card()
+        }
+        .buttonStyle(.plain)
     }
 
     private var header: some View {

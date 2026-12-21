@@ -49,7 +49,7 @@ cd backend
 npm install
 cp .env.example .env      # then set ENCRYPTION_KEY (the file says how)
 npm run dev               # http://localhost:8080
-npm test                  # 47 tests
+npm test                  # 51 tests
 ```
 
 ### Check against Plaid's Sandbox
@@ -66,6 +66,16 @@ To use real bank linking, add sandbox keys from https://dashboard.plaid.com to `
 Plaid needs a public HTTPS URL to send webhooks to (`PLAID_WEBHOOK_URL`); for local
 testing a tunnel such as ngrok or Cloudflare Tunnel works.
 
+## Hosting (Render)
+
+`render.yaml` at the repo root sets up a Render web service with a 1 GB disk for
+the database. In Render: **New → Blueprint**, pick this repository, and enter
+`PLAID_CLIENT_ID` and `PLAID_SECRET` when asked. Render builds `backend/` and gives
+the service an `https://….onrender.com` address; put that in the iOS app's
+`REDIRECT_API_URL` build setting. Then set `PLAID_WEBHOOK_URL` to that address plus
+`/webhooks/plaid` so new transactions arrive on their own (the app also calls
+`POST /v1/sync` when it opens).
+
 ## API
 
 All `/v1` routes except `POST /v1/users` need `Authorization: Bearer <token>`.
@@ -81,6 +91,7 @@ sending the same key again returns the original result and never moves money twi
 | `DELETE /v1/me` | Deletes the account and revokes bank access. (Custodial mode: the fund must be withdrawn first.) |
 | `POST /v1/plaid/link-token` | Starts Plaid Link in the app. |
 | `POST /v1/plaid/exchange` | Finishes Plaid Link: `{ publicToken }`. Returns the connection's accounts. |
+| `POST /v1/sync` | Pulls the latest transactions and balances now; returns the vault. |
 | `GET /v1/accounts` | Linked accounts with their last-known balances. |
 | `PUT /v1/vault/account` | Picks the vault: `{ accountId }` (a savings or checking account). |
 | `GET /v1/vault` | The vault: account, balance, redirects waiting to be moved, redirects covered, last withdrawal. |

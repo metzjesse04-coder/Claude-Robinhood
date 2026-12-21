@@ -11,7 +11,7 @@ import {
   toApi,
 } from '../services/ledger.js';
 import type { AppContext } from '../services/providers.js';
-import type { ItemRow } from '../services/sync.js';
+import { syncItem, type ItemRow } from '../services/sync.js';
 import { createUser, findUserByToken, getUser, settingsToApi } from '../services/users.js';
 import { accountToApi, listAccounts, refreshAccounts, setVaultAccount, vaultSummary } from '../services/vault.js';
 
@@ -108,6 +108,18 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
         .catch((err) => ctx.log.warn({ err, itemId: id }, 'could not load accounts'));
       reply.code(201);
       return { itemId: id, accounts: listAccounts(ctx, request.userId).map(accountToApi) };
+    });
+
+    /**
+     * Pulls the latest transactions and balances now. The app calls this when it
+     * opens, so things stay current even before Plaid webhooks are set up.
+     */
+    authed.post('/v1/sync', async (request) => {
+      const items = ctx.db.prepare('SELECT id FROM plaid_items WHERE user_id = ?').all(request.userId) as Array<{ id: string }>;
+      for (const item of items) {
+        await syncItem(ctx, item.id).catch((err) => ctx.log.warn({ err, itemId: item.id }, 'sync failed'));
+      }
+      return vaultSummary(ctx, request.userId);
     });
 
     authed.get('/v1/accounts', async (request) => ({

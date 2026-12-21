@@ -1,0 +1,34 @@
+# Render Blueprint for the Redirect backend (https://render.com/docs/blueprint-spec).
+# In Render: New → Blueprint → pick this repository. You'll be asked for the
+# two Plaid values; everything else is set here.
+services:
+  - type: web
+    name: redirect-backend
+    runtime: node
+    rootDir: backend
+    # A persistent disk (for the SQLite database) needs a paid instance.
+    plan: starter
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    disk:
+      name: data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_PATH
+        value: /var/data/redirect.db
+      # Encrypts bank access tokens at rest. Generated once by Render; never change it.
+      - key: ENCRYPTION_KEY
+        generateValue: true
+      - key: VAULT_MODE
+        value: linked_savings
+      # sandbox (Plaid's fake banks) until Plaid approves production access.
+      - key: PLAID_ENV
+        value: sandbox
+      - key: PLAID_CLIENT_ID
+        sync: false
+      - key: PLAID_SECRET
+        sync: false

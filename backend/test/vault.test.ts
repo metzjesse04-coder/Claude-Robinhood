@@ -121,3 +121,21 @@ describe('redirects in linked-savings mode', () => {
     expect((await t.app.inject({ method: 'DELETE', url: '/v1/me', headers })).statusCode).toBe(204);
   });
 });
+
+describe('refresh on demand', () => {
+  it('syncs every connection and returns the vault', async () => {
+    const { headers } = await setup();
+    await chooseVault(headers);
+    t.bank.accounts[1]!.currentCents = 130_000;
+    t.bank.pages.push({
+      added: [tx({ accountId: 'acc_savings', amountCents: 30_000, merchantName: null })],
+      modified: [],
+      removed: [],
+      nextCursor: 'c1',
+      hasMore: false,
+    });
+    const res = await t.app.inject({ method: 'POST', url: '/v1/sync', headers });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ balanceCents: 130_000, lastWithdrawal: { amountCents: 30_000 } });
+  });
+});

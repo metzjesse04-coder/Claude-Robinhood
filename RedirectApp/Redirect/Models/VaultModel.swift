@@ -1,0 +1,114 @@
+import Foundation
+import LinkKit
+import UIKit
+
+/// The Redirect Vault: the user's own savings account, linked with Plaid.
+/// Redirect shows its balance and tracks redirects; it never moves money.
+@MainActor
+final class VaultModel: ObservableObject {
+    @Published private(set) var vault: VaultSummary?
+    @Published private(set) var accounts: [BankAccount] = []
+    @Published private(set) var isBusy = false
+    @Published var errorMessage: String?
+
+    /// Plaid's handler must stay alive while Link is on screen.
+    private var linkHandler: Handler?
+    private let api = RedirectAPI.shared
+
+    var isAvailable: Bool { RedirectAPI.isConfigured }
+    var hasLinkedBank: Bool { !accounts.isEmpty }
+    var vaultAccount: VaultSummary.Account? { vault?.account }
+    /// The vault's real balance, once a vault account is chosen.
+    var balanceCents: Int? { vault?.account == nil ? nil : vault?.balanceCents }
+    var depositAccounts: [BankAccount] {
+        accounts.filter(\.canBeVault).sorted { ($0.isSavings ? 0 : 1, $0.name) < ($1.isSavings ? 0 : 1, $1.name) }
+    }
+
+    /// Pulls fresh balances and transactions. Called when the app opens.
+    func refresh() async {
+        guard isAvailable else { return }
+        do {
+            vault = try await api.sync()
+            accounts = try await api.accounts()
+        } catch {
+            // Quiet on launch: the app still works offline with what it has.
+        }
+    }
+
+    /// Opens Plaid Link so the user can sign in to their bank.
+    func linkBank() async {
+        guard isAvailable, !isBusy else { return }
+        isBusy = true
+        errorMessage = nil
+        do {
+            let token = try await api.createLinkToken()
+            var configuration = LinkTokenConfiguration(token: token) { [weak self] success in
+                Task { await self?.finishLink(publicToken: success.publicToken) }
+            }
+            configuration.onExit = { [weak self] exit in
+                Task { @MainActor in
+                    self?.isBusy = false
+                    self?.linkHandler = nil
+                    if let error = exit.error {
+                        self?.errorMessage = "Your bank didn't connect: \(error.displayMessage ?? error.errorMessage)"
+                    }
+                }
+            }
+            switch Plaid.create(configuration) {
+            case let .success(handler):
+                linkHandler = handler
+                guard let presenter = Self.topViewController() else {
+                    throw RedirectAPIError.server(status: 0, message: "Couldn't open the bank sign-in. Try again.")
+                }
+                handler.open(presentUsing: .viewController(presenter))
+            case let .failure(error):
+                throw RedirectAPIError.server(status: 0, message: "Couldn't start bank sign-in: \(error.localizedDescription)")
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+            isBusy = false
+        }
+    }
+
+    private func finishLink(publicToken: String) async {
+        defer { isBusy = false; linkHandler = nil }
+        do {
+            accounts = try await api.exchange(publicToken: publicToken)
+            vault = try await api.sync()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func chooseVault(_ account: BankAccount) async {
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            vault = try await api.setVault(accountId: account.id)
+            accounts = try await api.accounts()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Records a redirect so it shows as "waiting to move" until the deposit lands.
+    func recordRedirect(cents: Int) async {
+        guard vault?.account != nil else { return }
+        do {
+            _ = try await api.recordRedirect(cents: cents, idempotencyKey: UUID().uuidString)
+            vault = try await api.sync()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private static func topViewController() -> UIViewController? {
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)
+        var top = window?.rootViewController
+        while let presented = top?.presentedViewController { top = presented }
+        return top
+    }
+}

@@ -57,7 +57,11 @@ final class AppModel: ObservableObject {
     // MARK: Derived values
 
     var streakDays: Int { store.streakDays }
-    var balance: Double { Double(balanceCents) / 100 }
+    /// The linked vault's real balance, when there is one (set by RootView).
+    @Published var vaultBalanceCents: Int?
+
+    /// Starting point for projections: the real vault balance if linked, else what's been redirected here.
+    var balance: Double { Double(vaultBalanceCents ?? balanceCents) / 100 }
     var yearsInt: Int { Int(years.rounded()) }
     /// What they've actually been redirecting per week lately.
     var pace: Projection.Pace { Projection.weeklyPace(deposits: deposits) }

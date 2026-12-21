@@ -15,6 +15,12 @@ options:
     iOS: "16.0"
   createIntermediateGroups: true
 
+packages:
+  # Plaid Link: the bank sign-in screen. Bank keys stay on the server.
+  LinkKit:
+    url: https://github.com/plaid/plaid-link-ios-spm
+    from: "6.5.10"
+
 settings:
   base:
     SWIFT_VERSION: "5.9"
@@ -33,9 +39,13 @@ targets:
     dependencies:
       - target: RedirectShieldConfiguration
       - target: RedirectShieldAction
+      - package: LinkKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jessemetz.redirect
+        # The backend's address, e.g. https://redirect-backend.onrender.com
+        # Empty hides bank linking. CI can override it per build.
+        REDIRECT_API_URL: ""
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     entitlements:
@@ -55,6 +65,7 @@ targets:
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSFaceIDUsageDescription: Confirm transfers into your emergency fund.
+        RedirectAPIURL: $(REDIRECT_API_URL)
         # Must match BettingAppScanner.schemes (a test checks this). iOS allows 50.
         LSApplicationQueriesSchemes:
           - draftkings

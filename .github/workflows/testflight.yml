@@ -40,6 +40,8 @@ jobs:
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
       # Every upload needs a higher build number than the last one.
       BUILD_NUMBER: ${{ github.run_number }}
+      # The backend's https address (repository variable, not a secret). Empty hides bank linking.
+      REDIRECT_API_URL: ${{ vars.REDIRECT_API_URL }}
 
     steps:
       - uses: actions/checkout@v4
@@ -141,6 +143,7 @@ jobs:
             PROVISIONING_PROFILE_SPECIFIER="$PROFILE_PREFIX \$(PRODUCT_BUNDLE_IDENTIFIER)" \
             OTHER_CODE_SIGN_FLAGS="--keychain $CI_KEYCHAIN" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            REDIRECT_API_URL="$REDIRECT_API_URL" \
             | tee archive.log | grep -E "error:|warning: .*(sign|profile|entitlement)|ARCHIVE (SUCCEEDED|FAILED)" || true
           grep -q "ARCHIVE SUCCEEDED" archive.log
 

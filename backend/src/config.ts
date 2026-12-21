@@ -1,12 +1,20 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 const schema = z.object({
   PORT: z.coerce.number().int().positive().default(8080),
   HOST: z.string().default('0.0.0.0'),
   DATABASE_PATH: z.string().default('./data/redirect.db'),
+  /**
+   * 64 hex characters (32 bytes), or any random string of 32+ characters (such
+   * as one a host generates), which is turned into a key with SHA-256.
+   */
   ENCRYPTION_KEY: z
     .string()
-    .regex(/^[0-9a-fA-F]{64}$/, 'ENCRYPTION_KEY must be 32 bytes of hex (64 characters)'),
+    .min(32, 'ENCRYPTION_KEY must be at least 32 characters')
+    .transform((value) =>
+      /^[0-9a-fA-F]{64}$/.test(value) ? value : createHash('sha256').update(value, 'utf8').digest('hex'),
+    ),
   PLAID_CLIENT_ID: z.string().optional(),
   PLAID_SECRET: z.string().optional(),
   PLAID_ENV: z.enum(['sandbox', 'production']).default('sandbox'),
