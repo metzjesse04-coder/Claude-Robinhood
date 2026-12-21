@@ -1,0 +1,31 @@
+{
+  "name": "redirect-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Backend for Redirect: bank linking, gambling-charge detection, and savings transfers.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "fastify": "^5.12.10",
+    "jose": "^6.3.1",
+    "plaid": "^53.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,72 @@
+import Database from 'better-sqlite3';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+export type DB = Database.Database;
+
+/**
+ * SQLite keeps local development simple. All money is stored in integer cents.
+ * Move to Postgres before production; the SQL here is deliberately plain.
+ */
+export function openDb(path: string): DB {
+  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
+  const db = new Database(path);
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
+  db.exec(SCHEMA);
+  return db;
+}
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id                      TEXT PRIMARY KEY,
+  token_hash              TEXT NOT NULL UNIQUE,
+  apns_token              TEXT,
+  mirror_enabled          INTEGER NOT NULL DEFAULT 0,
+  mirror_percent          INTEGER NOT NULL DEFAULT 100,
+  mirror_daily_cap_cents  INTEGER NOT NULL DEFAULT 20000,
+  created_at              TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS plaid_items (
+  id                TEXT PRIMARY KEY,
+  user_id           TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  plaid_item_id     TEXT NOT NULL UNIQUE,
+  access_token_enc  TEXT NOT NULL,
+  cursor            TEXT,
+  created_at        TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS transactions (
+  id               TEXT PRIMARY KEY,           -- Plaid transaction_id
+  user_id          TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  item_id          TEXT NOT NULL REFERENCES plaid_items(id) ON DELETE CASCADE,
+  account_id       TEXT NOT NULL,
+  amount_cents     INTEGER NOT NULL,           -- positive = money out (Plaid's convention)
+  date             TEXT NOT NULL,
+  name             TEXT NOT NULL,
+  merchant_name    TEXT,
+  pending          INTEGER NOT NULL,
+  category         TEXT,
+  is_gambling      INTEGER NOT NULL,
+  gambling_reason  TEXT,
+  created_at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS transactions_gambling ON transactions(user_id, is_gambling, date);
+
+CREATE TABLE IF NOT EXISTS ledger_entries (
+  id                     TEXT PRIMARY KEY,
+  user_id                TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind                   TEXT NOT NULL CHECK (kind IN ('redirect', 'mirror', 'withdrawal')),
+  amount_cents           INTEGER NOT NULL,     -- positive = into savings, negative = out
+  status                 TEXT NOT NULL CHECK (status IN ('pending', 'completed', 'failed', 'held', 'canceled', 'skipped')),
+  idempotency_key        TEXT NOT NULL,
+  source_transaction_id  TEXT,
+  external_id            TEXT,
+  available_at           TEXT,
+  note                   TEXT,
+  created_at             TEXT NOT NULL,
+  UNIQUE (user_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS ledger_user_status ON ledger_entries(user_id, status);
+`;

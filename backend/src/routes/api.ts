@@ -1,0 +1,196 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { decrypt, encrypt, newId } from '../crypto.js';
+import {
+  balanceCents,
+  cancelWithdrawal,
+  deposit,
+  heldWithdrawalCents,
+  type LedgerEntry,
+  requestWithdrawal,
+  toApi,
+} from '../services/ledger.js';
+import type { AppContext } from '../services/providers.js';
+import type { ItemRow } from '../services/sync.js';
+import { createUser, findUserByToken, getUser, settingsToApi } from '../services/users.js';
+
+const idempotencyKey = z.string().min(8).max(100);
+
+const settingsBody = z.object({
+  mirrorEnabled: z.boolean().optional(),
+  mirrorPercent: z.number().int().min(1).max(200).optional(),
+  mirrorDailyCapCents: z.number().int().min(0).max(1_000_000).optional(),
+});
+
+const transferBody = z.object({
+  amountCents: z.number().int().min(100).max(100_000),
+  idempotencyKey,
+});
+
+export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
+  app.get('/health', async () => ({ ok: true }));
+
+  /** Called once by the app on first launch. The token is returned only here. */
+  app.post('/v1/users', async (_request, reply) => {
+    // TODO: rate-limit by IP and switch to Sign in with Apple before launch.
+    reply.code(201);
+    return createUser(ctx);
+  });
+
+  // Everything below needs "Authorization: Bearer <token>".
+  await app.register(async (authed) => {
+    authed.addHook('preHandler', async (request, reply) => {
+      const header = request.headers.authorization ?? '';
+      const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+      const user = token ? findUserByToken(ctx, token) : undefined;
+      if (!user) return reply.code(401).send({ error: 'unauthorized' });
+      request.userId = user.id;
+    });
+
+    authed.get('/v1/me/settings', async (request) => settingsToApi(getUser(ctx, request.userId)));
+
+    authed.put('/v1/me/settings', async (request) => {
+      const body = settingsBody.parse(request.body);
+      const current = getUser(ctx, request.userId);
+      ctx.db
+        .prepare('UPDATE users SET mirror_enabled = ?, mirror_percent = ?, mirror_daily_cap_cents = ? WHERE id = ?')
+        .run(
+          body.mirrorEnabled === undefined ? current.mirror_enabled : Number(body.mirrorEnabled),
+          body.mirrorPercent ?? current.mirror_percent,
+          body.mirrorDailyCapCents ?? current.mirror_daily_cap_cents,
+          request.userId,
+        );
+      return settingsToApi(getUser(ctx, request.userId));
+    });
+
+    authed.put('/v1/me/push-token', async (request, reply) => {
+      const { apnsToken } = z.object({ apnsToken: z.string().regex(/^[0-9a-fA-F]{32,200}$/) }).parse(request.body);
+      ctx.db.prepare('UPDATE users SET apns_token = ? WHERE id = ?').run(apnsToken, request.userId);
+      return reply.code(204).send();
+    });
+
+    /** Deletes the account (an App Store requirement). The fund must be empty first. */
+    authed.delete('/v1/me', async (request, reply) => {
+      if (balanceCents(ctx, request.userId) > 0) {
+        return reply.code(409).send({
+          error: 'fund_not_empty',
+          message: 'Withdraw your emergency fund before deleting your account.',
+        });
+      }
+      const items = ctx.db.prepare('SELECT * FROM plaid_items WHERE user_id = ?').all(request.userId) as ItemRow[];
+      for (const item of items) {
+        await ctx.bank
+          .removeItem(decrypt(item.access_token_enc, ctx.config.ENCRYPTION_KEY))
+          .catch((err) => ctx.log.warn({ err, itemId: item.id }, 'could not revoke bank connection'));
+      }
+      ctx.db.prepare('DELETE FROM users WHERE id = ?').run(request.userId);
+      return reply.code(204).send();
+    });
+
+    // Bank linking (Plaid Link runs in the app; these are its two server steps).
+    authed.post('/v1/plaid/link-token', async (request) => ({
+      linkToken: await ctx.bank.createLinkToken(request.userId),
+    }));
+
+    authed.post('/v1/plaid/exchange', async (request, reply) => {
+      const { publicToken } = z.object({ publicToken: z.string().min(1) }).parse(request.body);
+      const { accessToken, itemId } = await ctx.bank.exchangePublicToken(publicToken);
+      const id = newId('itm');
+      ctx.db
+        .prepare(
+          `INSERT INTO plaid_items (id, user_id, plaid_item_id, access_token_enc, created_at) VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(id, request.userId, itemId, encrypt(accessToken, ctx.config.ENCRYPTION_KEY), ctx.now().toISOString());
+      // Transactions arrive later: Plaid sends SYNC_UPDATES_AVAILABLE once the first pull is ready.
+      reply.code(201);
+      return { itemId: id };
+    });
+
+    /** "Save it instead" from the intercept screen. */
+    authed.post('/v1/transfers/redirect', async (request, reply) => {
+      const body = transferBody.parse(request.body);
+      const { entry, created } = await deposit(ctx, {
+        userId: request.userId,
+        kind: 'redirect',
+        amountCents: body.amountCents,
+        idempotencyKey: `redirect:${body.idempotencyKey}`,
+      });
+      reply.code(created ? 201 : 200);
+      return toApi(entry);
+    });
+
+    authed.post('/v1/withdrawals', async (request, reply) => {
+      const body = z.object({ amountCents: z.number().int().positive(), idempotencyKey }).parse(request.body);
+      const { entry, created } = requestWithdrawal(ctx, {
+        userId: request.userId,
+        amountCents: body.amountCents,
+        idempotencyKey: `withdrawal:${body.idempotencyKey}`,
+      });
+      reply.code(created ? 201 : 200);
+      return toApi(entry);
+    });
+
+    authed.post('/v1/withdrawals/:id/cancel', async (request) => {
+      const { id } = z.object({ id: z.string() }).parse(request.params);
+      return toApi(cancelWithdrawal(ctx, request.userId, id));
+    });
+
+    authed.get('/v1/ledger', async (request) => {
+      const { limit } = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) }).parse(request.query);
+      const rows = ctx.db
+        .prepare('SELECT * FROM ledger_entries WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?')
+        .all(request.userId, limit) as LedgerEntry[];
+      return { entries: rows.map(toApi) };
+    });
+
+    authed.get('/v1/transactions/gambling', async (request) => {
+      const rows = ctx.db
+        .prepare(
+          `SELECT id, amount_cents, date, name, merchant_name, pending, gambling_reason FROM transactions
+           WHERE user_id = ? AND is_gambling = 1 ORDER BY date DESC LIMIT 100`,
+        )
+        .all(request.userId) as Array<Record<string, unknown>>;
+      return {
+        transactions: rows.map((r) => ({
+          id: r.id,
+          amountCents: r.amount_cents,
+          date: r.date,
+          name: r.merchant_name ?? r.name,
+          pending: r.pending === 1,
+          reason: r.gambling_reason,
+        })),
+      };
+    });
+
+    authed.get('/v1/summary', async (request) => {
+      const userId = request.userId;
+      const balance = balanceCents(ctx, userId);
+      const held = heldWithdrawalCents(ctx, userId);
+      const counts = ctx.db
+        .prepare(
+          `SELECT
+             SUM(CASE WHEN kind = 'redirect' THEN 1 ELSE 0 END) AS redirects,
+             SUM(CASE WHEN kind = 'mirror' THEN 1 ELSE 0 END) AS mirrors
+           FROM ledger_entries WHERE user_id = ? AND status = 'completed'`,
+        )
+        .get(userId) as { redirects: number | null; mirrors: number | null };
+      const since = new Date(ctx.now().getTime() - 30 * 86_400_000).toISOString().slice(0, 10);
+      const gambling = ctx.db
+        .prepare(
+          `SELECT COALESCE(SUM(CASE WHEN date >= ? THEN amount_cents ELSE 0 END), 0) AS spend30d,
+                  MAX(date) AS lastDate
+           FROM transactions WHERE user_id = ? AND is_gambling = 1 AND pending = 0 AND amount_cents > 0`,
+        )
+        .get(since, userId) as { spend30d: number; lastDate: string | null };
+      return {
+        balanceCents: balance,
+        heldWithdrawalCents: held,
+        availableToWithdrawCents: balance - held,
+        redirectCount: counts.redirects ?? 0,
+        mirrorCount: counts.mirrors ?? 0,
+        gamblingSpend30dCents: gambling.spend30d,
+        lastGamblingChargeDate: gambling.lastDate,
+      };
+    });
+  });
+}
