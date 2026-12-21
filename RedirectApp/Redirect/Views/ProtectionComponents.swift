@@ -46,6 +46,56 @@ struct AppsToLookFor: View {
     }
 }
 
+/// Blocks App Store installs so a deleted betting app can't come straight back.
+struct BlockDownloadsToggle: View {
+    @EnvironmentObject private var screenTime: ScreenTimeManager
+    @State private var confirmTurnOff = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: Binding(
+                get: { screenTime.blockDownloads },
+                set: { on in
+                    if on { screenTime.blockDownloads = true } else { confirmTurnOff = true }
+                }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Block app downloads").font(.subheadline.weight(.semibold))
+                    Text("Stops betting apps from being downloaded again after you delete them, or new ones from being installed.")
+                        .font(.caption).foregroundStyle(Theme.muted)
+                }
+            }
+            .tint(Theme.accent)
+            Text("While it's on, you can't install any new app. Turn it off here when you need one; apps you already have still update.")
+                .font(.caption).foregroundStyle(Theme.muted)
+        }
+        .card()
+        .confirmationDialog("Allow app downloads again?", isPresented: $confirmTurnOff, titleVisibility: .visible) {
+            Button("Allow downloads", role: .destructive) { screenTime.blockDownloads = false }
+            Button("Keep blocking", role: .cancel) {}
+        } message: {
+            Text("Any app, including betting apps, could be downloaded again. If this is an urge, give it 15 minutes first.")
+        }
+    }
+}
+
+/// Explains why picking apps still matters: only picked apps get the
+/// "Don't bet. Put it in Redirect instead." screen.
+struct PickAppsReminder: View {
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            Text("Pick your betting apps in the list, even with strict mode on. Only apps you pick show Redirect's \"Don't bet\" screen, and they keep showing it if they're deleted and downloaded again.")
+                .font(.footnote)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
 /// The strict-mode switch, with an honest note about what else it blocks.
 struct StrictModeToggle: View {
     @EnvironmentObject private var screenTime: ScreenTimeManager
@@ -61,7 +111,7 @@ struct StrictModeToggle: View {
             )) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Strict mode").font(.subheadline.weight(.semibold))
-                    Text("Blocks every app rated 17+, which includes all real-money betting apps, even ones you didn't pick or install later.")
+                    Text("Hides every app rated 17+, which includes real-money betting apps you didn't pick. Hidden apps don't show Redirect's screen; they just won't open.")
                         .font(.caption).foregroundStyle(Theme.muted)
                 }
             }

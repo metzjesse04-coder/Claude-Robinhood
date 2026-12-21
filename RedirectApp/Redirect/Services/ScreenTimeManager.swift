@@ -21,9 +21,19 @@ final class ScreenTimeManager: ObservableObject {
     private let settings = ManagedSettingsStore()
     private let store: SharedStore
 
+    /// Turns off App Store installs, so a deleted betting app can't simply be
+    /// downloaded again. Updates to installed apps keep working.
+    @Published var blockDownloads: Bool {
+        didSet {
+            store.blockDownloads = blockDownloads
+            applyShields()
+        }
+    }
+
     init(store: SharedStore = .shared) {
         self.store = store
         self.strictMode = store.strictMode
+        self.blockDownloads = store.blockDownloads
         if let data = store.selectionData,
            let saved = try? JSONDecoder().decode(FamilyActivitySelection.self, from: data) {
             selection = saved
@@ -77,6 +87,9 @@ final class ScreenTimeManager: ObservableObject {
         // Strict mode: App Store rating limit 12+ (300), which hides 17+ apps
         // and stops them opening. Every real-money gambling app is rated 17+.
         settings.appStore.maximumRating = strictMode ? 300 : nil
+
+        // Block downloads: no new or re-downloaded apps until it's turned off.
+        settings.application.denyAppInstallation = blockDownloads ? true : nil
     }
 
     /// Everything Redirect blocks right now, in words.
@@ -86,6 +99,7 @@ final class ScreenTimeManager: ObservableObject {
         if apps > 0 { parts.append("\(apps) app\(apps == 1 ? "" : "s")") }
         parts.append("\(GamblingDomains.all.count + selection.webDomainTokens.count) betting sites")
         if strictMode { parts.append("all 17+ apps") }
+        if blockDownloads { parts.append("app downloads") }
         return parts.joined(separator: " · ")
     }
 

@@ -27,6 +27,7 @@ final class SharedStore {
         static let pendingIntercept = "pendingIntercept"
         static let selection = "familyActivitySelection"
         static let strictMode = "strictMode"
+        static let blockDownloads = "blockDownloads"
         static let deposits = "deposits"
     }
 
@@ -82,6 +83,12 @@ final class SharedStore {
     var strictMode: Bool {
         get { defaults.bool(forKey: Key.strictMode) }
         set { defaults.set(newValue, forKey: Key.strictMode) }
+    }
+
+    /// Stops any app from being installed (or re-installed) from the App Store.
+    var blockDownloads: Bool {
+        get { defaults.bool(forKey: Key.blockDownloads) }
+        set { defaults.set(newValue, forKey: Key.blockDownloads) }
     }
 }
 

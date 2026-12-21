@@ -74,7 +74,7 @@ private struct BlockAppsStep: View {
     let next: () -> Void
 
     private var canContinue: Bool {
-        screenTime.isAuthorized && (screenTime.blockedItemCount > 0 || screenTime.strictMode)
+        screenTime.isAuthorized && screenTime.blockedItemCount > 0
     }
 
     var body: some View {
@@ -103,7 +103,9 @@ private struct BlockAppsStep: View {
                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border))
 
                     AppsToLookFor()
+                    Text("Extra protection").font(.headline).padding(.top, 8)
                     StrictModeToggle()
+                    BlockDownloadsToggle()
                 }
 
                 if let error = screenTime.lastError {
@@ -119,7 +121,7 @@ private struct BlockAppsStep: View {
                     .disabled(!canContinue)
                     .opacity(canContinue ? 1 : 0.5)
                 if screenTime.isAuthorized && !canContinue {
-                    Text("Pick at least one app, or turn on strict mode.")
+                    Text("Pick at least one betting app to continue.")
                         .font(.caption).foregroundStyle(Theme.muted)
                 }
             }

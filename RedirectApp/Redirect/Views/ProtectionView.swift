@@ -62,8 +62,15 @@ struct ProtectionView: View {
                 }
                 .card()
 
+                if screenTime.isAuthorized && screenTime.selection.applicationTokens.isEmpty
+                    && screenTime.selection.categoryTokens.isEmpty {
+                    PickAppsReminder()
+                }
                 AppsToLookFor()
+
+                section("Extra protection")
                 StrictModeToggle()
+                BlockDownloadsToggle()
 
                 section("Everywhere else")
                 Button {
