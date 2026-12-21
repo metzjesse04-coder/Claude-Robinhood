@@ -41,9 +41,10 @@ Requires Xcode 15+ and an iPhone on iOS 16+. **The Screen Time features don't wo
 in the Simulator**, so test on a real device.
 
 1. Install XcodeGen: `brew install xcodegen`
-2. Replace the placeholder IDs with your own (same prefix in every place):
-   - `com.yourcompany` in `project.yml`
-   - `group.com.yourcompany.redirect` in `project.yml` and `Shared/AppGroup.swift`
+2. The bundle IDs are already set. These must exist in your Apple Developer account:
+   - App IDs `com.jessemetz.redirect`, `com.jessemetz.redirect.ShieldConfiguration`
+     and `com.jessemetz.redirect.ShieldAction`
+   - App Group `group.com.jessemetz.redirect`
 3. Set `DEVELOPMENT_TEAM` in `project.yml` to your Apple Developer team ID.
 4. Generate and open the project:
    ```sh

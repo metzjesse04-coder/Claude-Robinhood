@@ -1,9 +1,9 @@
 # XcodeGen spec for the Redirect iOS app.
 # Generate the Xcode project on a Mac with:  xcodegen generate
 #
-# Before building, replace "com.yourcompany" everywhere (here and in
-# Shared/AppGroup.swift) with your own reverse-DNS prefix, and set
-# DEVELOPMENT_TEAM to your Apple Developer team ID.
+# Bundle IDs use the prefix com.jessemetz. If it ever changes, update it here
+# and the App Group in Shared/AppGroup.swift. Set DEVELOPMENT_TEAM to your
+# Apple Developer team ID before signing.
 #
 # The extension targets are prefixed "Redirect" on purpose: a module named
 # ShieldConfiguration or ShieldAction would clash with Apple's types of the same name.
@@ -11,7 +11,7 @@
 name: Redirect
 
 options:
-  bundleIdPrefix: com.yourcompany
+  bundleIdPrefix: com.jessemetz
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
@@ -36,14 +36,14 @@ targets:
       - target: RedirectShieldAction
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.yourcompany.redirect
+        PRODUCT_BUNDLE_IDENTIFIER: com.jessemetz.redirect
         TARGETED_DEVICE_FAMILY: "1"
     entitlements:
       path: Redirect/Redirect.entitlements
       properties:
         com.apple.developer.family-controls: true
         com.apple.security.application-groups:
-          - group.com.yourcompany.redirect
+          - group.com.jessemetz.redirect
     info:
       path: Redirect/Info.plist
       properties:
@@ -61,13 +61,13 @@ targets:
       - Shared
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.yourcompany.redirect.ShieldConfiguration
+        PRODUCT_BUNDLE_IDENTIFIER: com.jessemetz.redirect.ShieldConfiguration
     entitlements:
       path: RedirectShieldConfiguration/RedirectShieldConfiguration.entitlements
       properties:
         com.apple.developer.family-controls: true
         com.apple.security.application-groups:
-          - group.com.yourcompany.redirect
+          - group.com.jessemetz.redirect
     info:
       path: RedirectShieldConfiguration/Info.plist
       properties:
@@ -84,13 +84,13 @@ targets:
       - Shared
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.yourcompany.redirect.ShieldAction
+        PRODUCT_BUNDLE_IDENTIFIER: com.jessemetz.redirect.ShieldAction
     entitlements:
       path: RedirectShieldAction/RedirectShieldAction.entitlements
       properties:
         com.apple.developer.family-controls: true
         com.apple.security.application-groups:
-          - group.com.yourcompany.redirect
+          - group.com.jessemetz.redirect
     info:
       path: RedirectShieldAction/Info.plist
       properties:
@@ -108,7 +108,7 @@ targets:
       - target: Redirect
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.yourcompany.redirect.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.jessemetz.redirect.tests
         GENERATE_INFOPLIST_FILE: YES
 
 schemes:

@@ -3,7 +3,7 @@ import Foundation
 /// The App Group lets the main app and the two shield extensions share data.
 /// Change this to match the group in project.yml (and your Apple Developer account).
 enum AppGroup {
-    static let identifier = "group.com.yourcompany.redirect"
+    static let identifier = "group.com.jessemetz.redirect"
 }
 
 /// Small key-value store shared by the app and its extensions.
