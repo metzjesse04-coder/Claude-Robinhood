@@ -80,7 +80,7 @@ final class AppModel: ObservableObject {
     }
 
     /// A round "a bit more than now" starting point for the what-if stepper.
-    static func suggestedWhatIf(pace: Double) -> Double {
+    nonisolated static func suggestedWhatIf(pace: Double) -> Double {
         min(500, max(10, (pace / 5).rounded(.up) * 5 + 10))
     }
 
