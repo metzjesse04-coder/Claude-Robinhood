@@ -1,7 +1,7 @@
 import SwiftUI
 import LocalAuthentication
 
-/// The full intercept, opened from the shield's "Save it instead" notification.
+/// The full intercept, opened from the shield's "Save it in Redirect" notification.
 struct InterceptView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -34,7 +34,7 @@ struct InterceptView: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Pause. This app is blocked.").font(Theme.display(32))
+                Text("Don’t bet. Put it in Redirect instead.").font(Theme.display(32))
                 Text("You’ve gone \(model.streakDays) days without betting. Turn this urge into savings instead.")
                     .foregroundStyle(Theme.mutedOnDark)
             }

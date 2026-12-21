@@ -7,12 +7,21 @@ struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var screenTime: ScreenTimeManager
     @State private var showPicker = false
+    @State private var showGuide = false
+    @AppStorage(ProtectionChecklist.stateKey) private var stateDone = false
+    @AppStorage(ProtectionChecklist.appsKey) private var appsDone = false
+    @AppStorage(ProtectionChecklist.bankKey) private var bankDone = false
+
+    private var guideStepsDone: Int { [stateDone, appsDone, bankDone].filter { $0 }.count }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header
                 balanceCard
+                if guideStepsDone < ProtectionChecklist.stepCount {
+                    guideCard
+                }
                 projectionCard
 
                 Button {
@@ -43,6 +52,37 @@ struct HomeView: View {
         .onChange(of: showPicker) { isShowing in
             if !isShowing { screenTime.saveAndApply() }
         }
+        .sheet(isPresented: $showGuide) {
+            ProtectionGuideView()
+        }
+    }
+
+    /// Prompts the user through self-exclusion until all steps are checked off.
+    private var guideCard: some View {
+        Button {
+            showGuide = true
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "hand.raised.fill")
+                    .font(.title3)
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 44, height: 44)
+                    .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Stop bets before they happen").font(.subheadline.weight(.semibold))
+                    Text("Self-exclusion guide · \(guideStepsDone) of \(ProtectionChecklist.stepCount) done")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(Theme.muted)
+                    .accessibilityHidden(true)
+            }
+            .card()
+        }
+        .buttonStyle(.plain)
     }
 
     private var header: some View {

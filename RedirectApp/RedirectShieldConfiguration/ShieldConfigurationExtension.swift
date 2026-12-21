@@ -30,8 +30,8 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
     private func makeConfiguration() -> ShieldConfiguration {
         let days = SharedStore.shared.streakDays
         let streakLine = days == 1
-            ? "You've gone 1 day without betting."
-            : "You've gone \(days) days without betting."
+            ? "You've gone 1 day without betting. Keep it going."
+            : "You've gone \(days) days without betting. Keep it going."
 
         let ink = UIColor(red: 0.078, green: 0.125, blue: 0.102, alpha: 1)   // #14201A
         let mint = UIColor(red: 0.498, green: 0.827, blue: 0.714, alpha: 1)  // #7FD3B6
@@ -42,12 +42,12 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
             backgroundColor: ink,
             icon: UIImage(systemName: "lock.fill")?
                 .withTintColor(mint, renderingMode: .alwaysOriginal),
-            title: ShieldConfiguration.Label(text: "Pause. This is blocked.", color: .white),
+            title: ShieldConfiguration.Label(text: "Don't bet. Put it in Redirect instead.", color: .white),
             subtitle: ShieldConfiguration.Label(
-                text: "\(streakLine) Turn this urge into savings instead?",
+                text: "\(streakLine) Tap below and we'll help you save the money instead.",
                 color: muted
             ),
-            primaryButtonLabel: ShieldConfiguration.Label(text: "Save it instead", color: ink),
+            primaryButtonLabel: ShieldConfiguration.Label(text: "Save it in Redirect", color: ink),
             primaryButtonBackgroundColor: mint,
             secondaryButtonLabel: ShieldConfiguration.Label(text: "Close", color: .white)
         )

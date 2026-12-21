@@ -19,8 +19,8 @@ enum RedirectNotifications {
 
     static func scheduleFinishTransfer() {
         let content = UNMutableNotificationContent()
-        content.title = "Turn that bet into savings"
-        content.body = "Tap to choose an amount and send it to your emergency fund."
+        content.title = "Put it in Redirect instead"
+        content.body = "Tap to save the money you were about to bet."
         content.sound = .default
 
         // A nil trigger delivers the notification right away.

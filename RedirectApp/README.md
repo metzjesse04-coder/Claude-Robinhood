@@ -13,7 +13,7 @@ extensions. Money transfers are mocked for now.
 |---|---|
 | `project.yml` | XcodeGen spec. Generates the Xcode project, Info.plists and entitlements. |
 | `Redirect/App/` | App entry point; routes notification taps to the intercept screen. |
-| `Redirect/Views/` | Onboarding (4 steps, including Free vs Premium), Home dashboard with projection chart, Intercept + Saved screens. |
+| `Redirect/Views/` | Onboarding (4 steps, including Free vs Premium), Home dashboard with projection chart, Intercept + Saved screens, and the self-exclusion guide ("Stop bets before they happen"). |
 | `Redirect/Models/Projection.swift` | Compound-growth math (monthly compounding) used by the dashboard and intercept. |
 | `Redirect/Models/AppModel.swift` | App state: balance, streak, projection settings. |
 | `Redirect/Services/ScreenTimeManager.swift` | Screen Time permission, the app picker selection, and shields. |
@@ -27,9 +27,9 @@ extensions. Money transfers are mocked for now.
 ## How the intercept works on iOS
 
 1. The user picks apps in Apple's picker. `ScreenTimeManager` shields them.
-2. Opening a blocked app shows the custom shield: "Pause. This is blocked." with
-   **Save it instead** and **Close**.
-3. **Save it instead** runs `ShieldActionExtension`, which records a pending
+2. Opening a blocked app shows the custom shield: "Don't bet. Put it in Redirect
+   instead." with **Save it in Redirect** and **Close**.
+3. **Save it in Redirect** runs `ShieldActionExtension`, which records a pending
    intercept in the App Group and posts a local notification. (A shield can't
    open its app directly.)
 4. Tapping the notification opens the app on `InterceptView`: amount picker,

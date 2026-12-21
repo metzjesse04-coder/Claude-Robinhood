@@ -55,7 +55,7 @@ final class SharedStore {
         return max(0, Calendar.current.dateComponents([.day], from: start, to: Date()).day ?? 0)
     }
 
-    /// Set by the shield when the user taps "Save it instead"; the app reads it
+    /// Set by the shield when the user taps "Save it in Redirect"; the app reads it
     /// on launch / foreground and opens the intercept screen.
     var pendingIntercept: Date? {
         get { defaults.object(forKey: Key.pendingIntercept) as? Date }

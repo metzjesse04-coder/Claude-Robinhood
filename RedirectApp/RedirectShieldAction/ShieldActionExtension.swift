@@ -3,7 +3,7 @@ import Foundation
 
 /// Handles taps on the shield's buttons.
 ///
-/// "Save it instead" records a pending intercept and posts a notification. Tapping
+/// "Save it in Redirect" records a pending intercept and posts a notification. Tapping
 /// that notification opens the app on the full intercept screen. (A shield can't
 /// launch its host app directly.)
 final class ShieldActionExtension: ShieldActionDelegate {

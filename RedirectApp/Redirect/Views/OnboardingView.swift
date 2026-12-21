@@ -103,7 +103,7 @@ private struct AlertsStep: View {
                 .font(.system(size: 44))
                 .foregroundStyle(Theme.accent)
             Text("Turn on alerts").font(Theme.display(28))
-            Text("When you tap “Save it instead” on a blocked app, Redirect sends you a notification that opens your transfer. Without alerts, that step can’t reach you.")
+            Text("When you tap “Save it in Redirect” on a blocked app, Redirect sends you a notification that opens your transfer. Without alerts, that step can’t reach you.")
                 .foregroundStyle(Theme.muted)
             Spacer()
             Button("Allow notifications") {
