@@ -1,41 +1,40 @@
 import SwiftUI
-import FamilyControls
 
-/// Dashboard: emergency fund, streak, and the "in 40 years" projection.
+/// The app after setup: three tabs, each with one job.
+struct MainTabView: View {
+    @State private var tab = Tab.savings
+
+    enum Tab { case savings, protection, help }
+
+    var body: some View {
+        TabView(selection: $tab) {
+            HomeView(openProtection: { tab = .protection })
+                .tabItem { Label("Savings", systemImage: "banknote") }
+                .tag(Tab.savings)
+            ProtectionView()
+                .tabItem { Label("Protection", systemImage: "lock.shield") }
+                .tag(Tab.protection)
+            HelpView()
+                .tabItem { Label("Help", systemImage: "heart") }
+                .tag(Tab.help)
+        }
+    }
+}
+
+/// Savings tab: the fund, a one-tap "I feel the urge" button, and the projection.
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var screenTime: ScreenTimeManager
-    @State private var showPicker = false
-    @State private var showGuide = false
-    @AppStorage(ProtectionChecklist.stateKey) private var stateDone = false
-    @AppStorage(ProtectionChecklist.appsKey) private var appsDone = false
-    @AppStorage(ProtectionChecklist.bankKey) private var bankDone = false
-
-    private var guideStepsDone: Int { [stateDone, appsDone, bankDone].filter { $0 }.count }
+    let openProtection: () -> Void
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header
                 balanceCard
-                if guideStepsDone < ProtectionChecklist.stepCount {
-                    guideCard
-                }
+                urgeButton
+                protectionStatus
                 ProjectionCard()
-
-                Button {
-                    showPicker = true
-                } label: {
-                    Label("Blocked apps and sites (\(screenTime.blockedItemCount))", systemImage: "lock.app.dashed")
-                }
-                .buttonStyle(PrimaryButtonStyle(background: Theme.card, foreground: Theme.ink))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border))
-
-                if !screenTime.isAuthorized {
-                    Text("Screen Time access is off, so apps aren't being blocked. Turn it back on in Settings › Screen Time.")
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                }
 
                 #if DEBUG
                 Button("Simulate opening a betting app") { model.showIntercept = true }
@@ -47,48 +46,13 @@ struct HomeView: View {
         }
         .background(Theme.ground.ignoresSafeArea())
         .foregroundStyle(Theme.ink)
-        .familyActivityPicker(isPresented: $showPicker, selection: $screenTime.selection)
-        .onChange(of: showPicker) { isShowing in
-            if !isShowing { screenTime.saveAndApply() }
-        }
-        .sheet(isPresented: $showGuide) {
-            ProtectionGuideView()
-        }
-    }
-
-    /// Prompts the user through self-exclusion until all steps are checked off.
-    private var guideCard: some View {
-        Button {
-            showGuide = true
-        } label: {
-            HStack(spacing: 14) {
-                Image(systemName: "hand.raised.fill")
-                    .font(.title3)
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 44, height: 44)
-                    .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 12))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Stop bets before they happen").font(.subheadline.weight(.semibold))
-                    Text("Self-exclusion guide · \(guideStepsDone) of \(ProtectionChecklist.stepCount) done")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.muted)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(Theme.muted)
-                    .accessibilityHidden(true)
-            }
-            .card()
-        }
-        .buttonStyle(.plain)
     }
 
     private var header: some View {
         HStack {
             Text("Redirect").font(.title2.bold())
             Spacer()
-            Label("\(model.streakDays) days gambling-free", systemImage: "checkmark.circle")
+            Label("\(model.streakDays) day\(model.streakDays == 1 ? "" : "s") bet-free", systemImage: "checkmark.circle")
                 .font(.footnote.weight(.semibold))
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .background(Theme.accentSoft, in: Capsule())
@@ -100,12 +64,48 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Emergency fund").font(.footnote).foregroundStyle(Theme.mutedOnDark)
             Text(Money.format(cents: model.balanceCents)).font(Theme.display(40))
-            Text("From \(model.redirects) urges redirected · 72-hr hold on withdrawals")
+            Text(model.redirects == 0
+                 ? "Every urge you redirect lands here."
+                 : "From \(model.redirects) urge\(model.redirects == 1 ? "" : "s") redirected")
                 .font(.caption).foregroundStyle(Theme.mutedOnDark)
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(.white)
         .background(Theme.ink, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    /// Lets people redirect an urge without waiting for a blocked app.
+    private var urgeButton: some View {
+        Button {
+            model.showIntercept = true
+        } label: {
+            Label("Feeling the urge? Save it instead", systemImage: "arrow.uturn.right")
+        }
+        .buttonStyle(PrimaryButtonStyle())
+    }
+
+    private var protectionStatus: some View {
+        Button(action: openProtection) {
+            HStack(spacing: 14) {
+                Image(systemName: screenTime.isAuthorized ? "lock.shield.fill" : "exclamationmark.shield.fill")
+                    .font(.title3)
+                    .foregroundStyle(screenTime.isAuthorized ? Theme.accent : .orange)
+                    .frame(width: 44, height: 44)
+                    .background(screenTime.isAuthorized ? Theme.accentSoft : Color.orange.opacity(0.15),
+                                in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(screenTime.isAuthorized ? "Protection is on" : "Protection is off")
+                        .font(.subheadline.weight(.semibold))
+                    Text(screenTime.isAuthorized ? screenTime.protectionSummary : "Tap to turn Screen Time access back on")
+                        .font(.footnote).foregroundStyle(Theme.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(Theme.muted).accessibilityHidden(true)
+            }
+            .card()
+        }
+        .buttonStyle(.plain)
     }
 }

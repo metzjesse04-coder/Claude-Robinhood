@@ -93,8 +93,7 @@ struct InterceptView: View {
                 .foregroundStyle(.white)
 
                 if showCooldown {
-                    // TODO: real cooling-off: lift the shield only after the timer, and notify the partner.
-                    Text("Unlocking takes a 30-minute cooling-off period, and your accountability partner gets a heads-up.")
+                    Text("It stays blocked for now. Urges usually peak and pass within 15–20 minutes. Try a walk, a glass of water, or a call to someone you trust.")
                         .font(.footnote)
                         .multilineTextAlignment(.center)
                         .foregroundStyle(Theme.warningText)

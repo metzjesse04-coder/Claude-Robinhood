@@ -8,7 +8,7 @@ struct RootView: View {
     var body: some View {
         Group {
             if model.hasOnboarded {
-                HomeView()
+                MainTabView()
             } else {
                 OnboardingView()
             }

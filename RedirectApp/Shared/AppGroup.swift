@@ -26,7 +26,7 @@ final class SharedStore {
         static let streakStart = "streakStart"
         static let pendingIntercept = "pendingIntercept"
         static let selection = "familyActivitySelection"
-        static let plan = "plan"
+        static let strictMode = "strictMode"
         static let deposits = "deposits"
     }
 
@@ -78,9 +78,10 @@ final class SharedStore {
         set { defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.deposits) }
     }
 
-    var planRawValue: String? {
-        get { defaults.string(forKey: Key.plan) }
-        set { defaults.set(newValue, forKey: Key.plan) }
+    /// Strict mode: hide and block every app rated for adults (all real-money betting apps).
+    var strictMode: Bool {
+        get { defaults.bool(forKey: Key.strictMode) }
+        set { defaults.set(newValue, forKey: Key.strictMode) }
     }
 }
 

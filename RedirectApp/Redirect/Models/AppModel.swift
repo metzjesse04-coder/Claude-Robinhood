@@ -1,9 +1,5 @@
 import Foundation
 
-enum Plan: String, CaseIterable {
-    case free, premium
-}
-
 /// App-wide state: savings balance, projection settings, and whether the
 /// intercept screen should be showing.
 @MainActor
@@ -11,9 +7,6 @@ final class AppModel: ObservableObject {
 
     @Published var hasOnboarded: Bool {
         didSet { store.hasOnboarded = hasOnboarded }
-    }
-    @Published var plan: Plan {
-        didSet { store.planRawValue = plan.rawValue }
     }
     @Published private(set) var balanceCents: Int
     @Published private(set) var redirects: Int
@@ -46,7 +39,6 @@ final class AppModel: ObservableObject {
         self.store = store
         self.savings = savings
         self.hasOnboarded = store.hasOnboarded
-        self.plan = Plan(rawValue: store.planRawValue ?? "") ?? .free
         self.balanceCents = store.balanceCents
         self.redirects = store.redirects
         // Balances saved before deposits were tracked count as one deposit.

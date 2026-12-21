@@ -9,12 +9,21 @@ final class ScreenTimeManager: ObservableObject {
     @Published var selection = FamilyActivitySelection()
     @Published private(set) var isAuthorized = false
     @Published var lastError: String?
+    /// Blocks every app rated for adults. Catches all real-money betting apps,
+    /// including ones the user didn't pick, but also other adult-rated apps.
+    @Published var strictMode: Bool {
+        didSet {
+            store.strictMode = strictMode
+            applyShields()
+        }
+    }
 
     private let settings = ManagedSettingsStore()
     private let store: SharedStore
 
     init(store: SharedStore = .shared) {
         self.store = store
+        self.strictMode = store.strictMode
         if let data = store.selectionData,
            let saved = try? JSONDecoder().decode(FamilyActivitySelection.self, from: data) {
             selection = saved
@@ -64,6 +73,20 @@ final class ScreenTimeManager: ObservableObject {
         // Also block known gambling sites by name, in Safari and in-app browsers.
         settings.webContent.blockedByFilter =
             .specific(Set(GamblingDomains.all.map { WebDomain(domain: $0) }))
+
+        // Strict mode: App Store rating limit 12+ (300), which hides 17+ apps
+        // and stops them opening. Every real-money gambling app is rated 17+.
+        settings.appStore.maximumRating = strictMode ? 300 : nil
+    }
+
+    /// Everything Redirect blocks right now, in words.
+    var protectionSummary: String {
+        var parts: [String] = []
+        let apps = selection.applicationTokens.count + selection.categoryTokens.count
+        if apps > 0 { parts.append("\(apps) app\(apps == 1 ? "" : "s")") }
+        parts.append("\(GamblingDomains.all.count + selection.webDomainTokens.count) betting sites")
+        if strictMode { parts.append("all 17+ apps") }
+        return parts.joined(separator: " · ")
     }
 
     /// Removes every block. Should sit behind a cooling-off period in the real app.

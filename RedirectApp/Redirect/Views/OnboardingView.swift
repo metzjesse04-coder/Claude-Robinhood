@@ -1,7 +1,7 @@
 import SwiftUI
 import FamilyControls
 
-/// Four steps: welcome → block apps → choose plan → turn on alerts.
+/// Three steps: welcome → protect this phone → turn on alerts. Everything is free.
 struct OnboardingView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var screenTime: ScreenTimeManager
@@ -12,7 +12,7 @@ struct OnboardingView: View {
             HStack {
                 Text("Redirect").font(.title2.bold())
                 Spacer()
-                Text("Step \(step) of 4").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+                Text("Step \(step) of 3").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
@@ -20,7 +20,6 @@ struct OnboardingView: View {
             switch step {
             case 1: WelcomeStep { step = 2 }
             case 2: BlockAppsStep { step = 3 }
-            case 3: PlanView { step = 4 }
             default: AlertsStep { model.completeOnboarding() }
             }
         }
@@ -39,10 +38,33 @@ private struct WelcomeStep: View {
                 .font(Theme.display(34))
             Text("When you try to open a betting app, Redirect pauses it and helps you send that money to your emergency fund instead.")
                 .foregroundStyle(Theme.muted)
+            VStack(alignment: .leading, spacing: 12) {
+                WelcomePoint(icon: "lock.shield", text: "Blocks betting apps and sites on this phone")
+                WelcomePoint(icon: "arrow.uturn.right.circle", text: "Turns each urge into savings")
+                WelcomePoint(icon: "chart.line.uptrend.xyaxis", text: "Shows what your savings could grow into")
+                WelcomePoint(icon: "heart", text: "Free. No ads, no subscriptions")
+            }
+            .padding(.top, 8)
             Spacer()
             Button("Get started", action: next).buttonStyle(PrimaryButtonStyle())
         }
         .padding(20)
+    }
+}
+
+private struct WelcomePoint: View {
+    let icon: String
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .foregroundStyle(Theme.accent)
+                .frame(width: 32, height: 32)
+                .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+            Text(text).font(.subheadline.weight(.medium))
+        }
     }
 }
 
@@ -51,94 +73,63 @@ private struct BlockAppsStep: View {
     @State private var showPicker = false
     let next: () -> Void
 
+    private var canContinue: Bool {
+        screenTime.isAuthorized && (screenTime.blockedItemCount > 0 || screenTime.strictMode)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Choose what to block").font(Theme.display(28)).padding(.top, 24)
-            Text("Pick your sportsbook, casino and fantasy apps. For your privacy, Apple only lets you choose them; Redirect never sees which apps you use. We also block common gambling websites automatically.")
-                .foregroundStyle(Theme.muted)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Choose what to block").font(Theme.display(28)).padding(.top, 24)
+                Text("Pick your betting apps and Redirect will pause them. Common betting websites are blocked for you automatically. Redirect never sees which apps you use.")
+                    .foregroundStyle(Theme.muted)
 
-            if !screenTime.isAuthorized {
-                PermissionHint()
-                Button("Allow Screen Time access") {
-                    Task { await screenTime.requestAuthorization() }
+                if !screenTime.isAuthorized {
+                    PermissionHint()
+                    Button("Allow Screen Time access") {
+                        Task { await screenTime.requestAuthorization() }
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                } else {
+                    Button {
+                        showPicker = true
+                    } label: {
+                        Label(screenTime.blockedItemCount == 0
+                              ? "Choose apps to block"
+                              : "\(screenTime.blockedItemCount) selected · Edit",
+                              systemImage: "lock.app.dashed")
+                    }
+                    .buttonStyle(PrimaryButtonStyle(background: Theme.card, foreground: Theme.ink))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border))
+
+                    AppsToLookFor()
+                    StrictModeToggle()
                 }
-                .buttonStyle(PrimaryButtonStyle())
-            } else {
-                Button {
-                    showPicker = true
-                } label: {
-                    Label(screenTime.blockedItemCount == 0
-                          ? "Choose apps to block"
-                          : "\(screenTime.blockedItemCount) selected · Edit",
-                          systemImage: "lock.app.dashed")
+
+                if let error = screenTime.lastError {
+                    Text(error).font(.footnote).foregroundStyle(.red)
                 }
-                .buttonStyle(PrimaryButtonStyle(background: Theme.card, foreground: Theme.ink))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border))
-
-                AppsToLookFor()
             }
-
-            if let error = screenTime.lastError {
-                Text(error).font(.footnote).foregroundStyle(.red)
-            }
-
-            Spacer()
-            Button("Continue", action: next)
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(!screenTime.isAuthorized || screenTime.blockedItemCount == 0)
-                .opacity(screenTime.isAuthorized && screenTime.blockedItemCount > 0 ? 1 : 0.5)
+            .padding(20)
         }
-        .padding(20)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 4) {
+                Button("Continue", action: next)
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(!canContinue)
+                    .opacity(canContinue ? 1 : 0.5)
+                if screenTime.isAuthorized && !canContinue {
+                    Text("Pick at least one app, or turn on strict mode.")
+                        .font(.caption).foregroundStyle(Theme.muted)
+                }
+            }
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            .background(Theme.ground)
+        }
         .familyActivityPicker(isPresented: $showPicker, selection: $screenTime.selection)
         .onChange(of: showPicker) { isShowing in
             if !isShowing { screenTime.saveAndApply() }
         }
-    }
-}
-
-/// iOS's own permission box can't be restyled, so show people which button to tap.
-private struct PermissionHint: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Next, iOS asks for permission. Tap **Continue**.")
-                .font(.subheadline)
-            HStack(spacing: 0) {
-                Text("Continue")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
-                    .frame(maxWidth: .infinity, minHeight: 40)
-                    .background(Theme.accentSoft)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.accent, lineWidth: 2).padding(3))
-                Divider()
-                Text("Don't Allow")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.muted)
-                    .frame(maxWidth: .infinity, minHeight: 40)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
-            Text("Redirect only uses this to pause the apps you choose. It can't see your messages, photos or what you do in other apps.")
-                .font(.caption).foregroundStyle(Theme.muted)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// Apple won't let apps pick other apps on the user's behalf, so list the usual
-/// suspects to search for in the picker.
-private struct AppsToLookFor: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Look for these in the list (use the search bar):")
-                .font(.subheadline.weight(.semibold))
-            Text(GamblingApps.common.joined(separator: " · "))
-                .font(.footnote).foregroundStyle(Theme.muted)
-            Text("Common betting websites are already blocked for you.")
-                .font(.caption).foregroundStyle(Theme.muted)
-        }
-        .card()
     }
 }
 
