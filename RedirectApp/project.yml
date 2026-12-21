@@ -2,8 +2,7 @@
 # Generate the Xcode project on a Mac with:  xcodegen generate
 #
 # Bundle IDs use the prefix com.jessemetz. If it ever changes, update it here
-# and the App Group in Shared/AppGroup.swift. Set DEVELOPMENT_TEAM to your
-# Apple Developer team ID before signing.
+# and the App Group in Shared/AppGroup.swift.
 #
 # The extension targets are prefixed "Redirect" on purpose: a module named
 # ShieldConfiguration or ShieldAction would clash with Apple's types of the same name.
@@ -19,7 +18,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    DEVELOPMENT_TEAM: ""
+    DEVELOPMENT_TEAM: FJ855448GS
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
@@ -38,6 +37,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jessemetz.redirect
         TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     entitlements:
       path: Redirect/Redirect.entitlements
       properties:
@@ -48,6 +48,9 @@ targets:
       path: Redirect/Info.plist
       properties:
         CFBundleDisplayName: Redirect
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -72,6 +75,8 @@ targets:
       path: RedirectShieldConfiguration/Info.plist
       properties:
         CFBundleDisplayName: Redirect Shield
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.ManagedSettingsUI.shield-configuration-service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShieldConfigurationExtension
@@ -95,6 +100,8 @@ targets:
       path: RedirectShieldAction/Info.plist
       properties:
         CFBundleDisplayName: Redirect Shield Action
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.ManagedSettings.shield-action-service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShieldActionExtension
