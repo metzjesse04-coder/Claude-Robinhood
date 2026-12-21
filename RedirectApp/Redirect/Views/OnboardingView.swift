@@ -102,6 +102,10 @@ private struct BlockAppsStep: View {
                     .buttonStyle(PrimaryButtonStyle(background: Theme.card, foreground: Theme.ink))
                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border))
 
+                    if screenTime.blockedItemCount > 0 && !showPicker {
+                        FoundAppsCard { showPicker = true }
+                    }
+
                     Text("Extra protection").font(.headline).padding(.top, 8)
                     StrictModeToggle()
                     BlockDownloadsToggle()

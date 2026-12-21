@@ -91,3 +91,19 @@ final class PaceTests: XCTestCase {
         XCTAssertEqual(AppModel.suggestedWhatIf(pace: 23), 35)
     }
 }
+
+/// iOS only answers canOpenURL for schemes declared in Info.plist.
+final class ScannerTests: XCTestCase {
+    func testEverySchemeIsDeclaredInInfoPlist() {
+        let declared = Bundle.main.object(forInfoDictionaryKey: "LSApplicationQueriesSchemes") as? [String] ?? []
+        let schemes = BettingAppScanner.schemes.map(\.scheme)
+        XCTAssertLessThanOrEqual(declared.count, 50)
+        XCTAssertEqual(Set(schemes), Set(declared))
+    }
+
+    func testEveryScannedAppIsInTheChooserList() {
+        for entry in BettingAppScanner.schemes {
+            XCTAssertTrue(GamblingApps.common.contains(entry.app), "\(entry.app) missing from GamblingApps")
+        }
+    }
+}

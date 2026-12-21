@@ -68,6 +68,10 @@ struct ProtectionView: View {
                     PickAppsReminder()
                 }
 
+                if screenTime.isAuthorized && !showPicker {
+                    FoundAppsCard { showPicker = true }
+                }
+
                 section("Extra protection")
                 StrictModeToggle()
                 BlockDownloadsToggle()

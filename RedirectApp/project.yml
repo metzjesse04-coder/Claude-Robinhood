@@ -55,6 +55,52 @@ targets:
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSFaceIDUsageDescription: Confirm transfers into your emergency fund.
+        # Must match BettingAppScanner.schemes (a test checks this). iOS allows 50.
+        LSApplicationQueriesSchemes:
+          - draftkings
+          - dksb
+          - dkcasino
+          - dkpick6
+          - fanduel
+          - fanduelsportsbook
+          - fdsportsbook
+          - fanduelcasino
+          - betmgm
+          - betmgmcasino
+          - caesars
+          - caesarssportsbook
+          - caesarscasino
+          - bet365
+          - fanatics
+          - fanaticssportsbook
+          - thescore
+          - thescorebet
+          - espnbet
+          - hardrockbet
+          - betrivers
+          - ballybet
+          - betparx
+          - fliff
+          - novig
+          - kalshi
+          - polymarket
+          - prophetx
+          - prizepicks
+          - underdog
+          - underdogfantasy
+          - sleeper
+          - betr
+          - dabble
+          - parlayplay
+          - goldennugget
+          - chumba
+          - chumbacasino
+          - stake
+          - stakeus
+          - pulsz
+          - wowvegas
+          - mcluck
+          - high5casino
 
   RedirectShieldConfiguration:
     type: app-extension

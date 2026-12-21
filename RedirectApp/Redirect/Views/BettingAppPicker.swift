@@ -10,6 +10,7 @@ struct BettingAppPicker: View {
     @Environment(\.dismiss) private var dismiss
     @State private var lookedUp: Set<String> = []
     @State private var copied: String?
+    @State private var found: [String] = []
 
     private let columns = [GridItem(.adaptive(minimum: 104), spacing: 8)]
 
@@ -26,6 +27,16 @@ struct BettingAppPicker: View {
 
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
+                            if !found.isEmpty {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Label("FOUND ON THIS PHONE", systemImage: "magnifyingglass")
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(.orange)
+                                    LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+                                        ForEach(found, id: \.self) { name in chip(name) }
+                                    }
+                                }
+                            }
                             ForEach(GamblingApps.groups) { group in
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text(group.title.uppercased())
@@ -60,6 +71,7 @@ struct BettingAppPicker: View {
 
                 FamilyActivityPicker(selection: $screenTime.selection)
             }
+            .onAppear { found = BettingAppScanner.scan() }
             .navigationTitle("Choose betting apps")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
