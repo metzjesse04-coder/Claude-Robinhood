@@ -7,7 +7,8 @@ name: TestFlight upload
 #   ASC_KEY_ID      App Store Connect API key ID
 #   ASC_ISSUER_ID   App Store Connect issuer ID
 #   ASC_KEY_P8      full contents of the AuthKey_XXXX.p8 file
-# The key needs the Admin role so Xcode can create signing certificates and profiles.
+# The key needs the Admin role: each run creates a temporary distribution
+# certificate and App Store profiles (ci/asc_signing.py) and revokes them after.
 
 on:
   workflow_dispatch:
@@ -119,19 +120,26 @@ jobs:
           brew install xcodegen
           xcodegen generate
 
+      - name: Set up App Store signing
+        # Makes a short-lived distribution certificate and App Store profiles
+        # through the API, so no certificate has to be stored anywhere.
+        run: python3 ci/asc_signing.py setup
+
       - name: Archive (signed)
         run: |
           set -o pipefail
+          # The profile name is worked out per target from its bundle ID.
           xcodebuild archive \
             -project Redirect.xcodeproj \
             -scheme Redirect \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/Redirect.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$ASC_KEY_PATH" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            DEVELOPMENT_TEAM=FJ855448GS \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_PREFIX \$(PRODUCT_BUNDLE_IDENTIFIER)" \
+            OTHER_CODE_SIGN_FLAGS="--keychain $CI_KEYCHAIN" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             | tee archive.log | grep -E "error:|warning: .*(sign|profile|entitlement)|ARCHIVE (SUCCEEDED|FAILED)" || true
           grep -q "ARCHIVE SUCCEEDED" archive.log
@@ -141,7 +149,7 @@ jobs:
           set -o pipefail
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/Redirect.xcarchive" \
-            -exportOptionsPlist ExportOptions.plist \
+            -exportOptionsPlist "$EXPORT_OPTIONS" \
             -exportPath "$RUNNER_TEMP/export" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$ASC_KEY_PATH" \
@@ -159,6 +167,11 @@ jobs:
           if [ -d "$APP" ]; then
             codesign -d --entitlements - "$APP" 2>/dev/null | grep -E "family-controls|application-groups|team-identifier" -A2 || true
           fi
+
+      - name: Revoke the temporary certificate and profiles
+        if: always()
+        run: |
+          if [ -f "$ASC_KEY_PATH" ]; then python3 ci/asc_signing.py cleanup; fi
 
       - name: Remove the API key
         if: always()
