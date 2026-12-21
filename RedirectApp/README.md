@@ -13,7 +13,7 @@ extensions. Money transfers are mocked for now.
 |---|---|
 | `project.yml` | XcodeGen spec. Generates the Xcode project, Info.plists and entitlements. |
 | `Redirect/App/` | App entry point; routes notification taps to the intercept screen. |
-| `Redirect/Views/` | Onboarding (4 steps, including Free vs Premium), Home dashboard with projection chart, Intercept + Saved screens, and the self-exclusion guide ("Stop bets before they happen"). |
+| `Redirect/Views/` | Onboarding (3 steps), tabs for Savings (fund, projection chart), Protection (blocked apps, strict mode, self-exclusion guide) and Help, plus the Intercept + Saved screens. The app is free. |
 | `Redirect/Models/Projection.swift` | Compound-growth math (monthly compounding) used by the dashboard and intercept. |
 | `Redirect/Models/AppModel.swift` | App state: balance, streak, projection settings. |
 | `Redirect/Services/ScreenTimeManager.swift` | Screen Time permission, the app picker selection, and shields. |
@@ -78,5 +78,5 @@ so you can test the intercept screen without the shield.
       accountability partner.
 - [ ] Accountability partner invites and alerts, including when Screen Time
       access is turned off.
-- [ ] StoreKit 2 subscription for Premium, plus the hardship-waiver request.
+- [ ] Paid features, if ever: decide later. Everything is free for now.
 - [ ] Optional: a filtering DNS setting for broader website blocking.
