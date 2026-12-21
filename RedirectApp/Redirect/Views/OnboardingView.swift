@@ -95,14 +95,13 @@ private struct BlockAppsStep: View {
                         showPicker = true
                     } label: {
                         Label(screenTime.blockedItemCount == 0
-                              ? "Choose apps to block"
+                              ? "Choose betting apps"
                               : "\(screenTime.blockedItemCount) selected · Edit",
                               systemImage: "lock.app.dashed")
                     }
                     .buttonStyle(PrimaryButtonStyle(background: Theme.card, foreground: Theme.ink))
                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border))
 
-                    AppsToLookFor()
                     Text("Extra protection").font(.headline).padding(.top, 8)
                     StrictModeToggle()
                     BlockDownloadsToggle()
@@ -128,7 +127,7 @@ private struct BlockAppsStep: View {
             .padding(.horizontal, 20).padding(.vertical, 12)
             .background(Theme.ground)
         }
-        .familyActivityPicker(isPresented: $showPicker, selection: $screenTime.selection)
+        .sheet(isPresented: $showPicker) { BettingAppPicker().environmentObject(screenTime) }
         .onChange(of: showPicker) { isShowing in
             if !isShowing { screenTime.saveAndApply() }
         }

@@ -67,7 +67,6 @@ struct ProtectionView: View {
                     && screenTime.selection.categoryTokens.isEmpty {
                     PickAppsReminder()
                 }
-                AppsToLookFor()
 
                 section("Extra protection")
                 StrictModeToggle()
@@ -100,7 +99,7 @@ struct ProtectionView: View {
         }
         .background(Theme.ground.ignoresSafeArea())
         .foregroundStyle(Theme.ink)
-        .familyActivityPicker(isPresented: $showPicker, selection: $screenTime.selection)
+        .sheet(isPresented: $showPicker) { BettingAppPicker().environmentObject(screenTime) }
         .onChange(of: showPicker) { isShowing in
             if !isShowing { screenTime.saveAndApply() }
         }

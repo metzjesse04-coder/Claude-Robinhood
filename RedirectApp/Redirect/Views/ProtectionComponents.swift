@@ -30,22 +30,6 @@ struct PermissionHint: View {
     }
 }
 
-/// Apple won't let apps pick other apps on the user's behalf, so list the usual
-/// suspects to search for in the picker.
-struct AppsToLookFor: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Look for these in the list (use the search bar):")
-                .font(.subheadline.weight(.semibold))
-            Text(GamblingApps.common.joined(separator: " · "))
-                .font(.footnote).foregroundStyle(Theme.muted)
-            Text("Tap the button above, then search for each one and tick it.")
-                .font(.caption).foregroundStyle(Theme.muted)
-        }
-        .card()
-    }
-}
-
 /// Blocks App Store installs so a deleted betting app can't come straight back.
 struct BlockDownloadsToggle: View {
     @EnvironmentObject private var screenTime: ScreenTimeManager
