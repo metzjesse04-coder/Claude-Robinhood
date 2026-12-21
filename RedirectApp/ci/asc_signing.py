@@ -31,6 +31,7 @@ BUNDLE_IDS = [
     "com.jessemetz.redirect.ShieldConfiguration",
     "com.jessemetz.redirect.ShieldAction",
 ]
+APP_GROUP = "group.com.jessemetz.redirect"
 REQUIRED_ENTITLEMENTS = ["com.apple.developer.family-controls", "com.apple.security.application-groups"]
 
 API = "https://api.appstoreconnect.apple.com/v1"
@@ -154,6 +155,8 @@ def setup() -> None:
               f"{', '.join(e.split('.')[-1] for e in REQUIRED_ENTITLEMENTS if e in entitlements) or 'none'}")
         if missing:
             problems.append(f"{bundle} is missing {', '.join(missing)}")
+        elif APP_GROUP not in entitlements.get("com.apple.security.application-groups", []):
+            problems.append(f"{bundle} has App Groups on but {APP_GROUP} isn't assigned (App ID → App Groups → Configure)")
 
     if problems:
         for p in problems:
