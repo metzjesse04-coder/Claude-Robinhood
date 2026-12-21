@@ -178,6 +178,11 @@ def setup() -> None:
     export_path.write_bytes(plistlib.dumps(export))
     env_out("EXPORT_OPTIONS", str(export_path))
     env_out("PROFILE_PREFIX", f"Redirect CI {run_id}")
+
+    # Per-target profile, picked up by Config/Signing.xcconfig (see there for why).
+    xcconfig = Path("build/ci-signing.xcconfig")
+    xcconfig.parent.mkdir(parents=True, exist_ok=True)
+    xcconfig.write_text(f"PROVISIONING_PROFILE_SPECIFIER = Redirect CI {run_id} $(PRODUCT_BUNDLE_IDENTIFIER)\n")
     env_out("CI_KEYCHAIN", str(KEYCHAIN))
     print("Signing is ready.")
 

@@ -130,7 +130,7 @@ jobs:
       - name: Archive (signed)
         run: |
           set -o pipefail
-          # The profile name is worked out per target from its bundle ID.
+          # Each target's profile comes from build/ci-signing.xcconfig (via Config/Signing.xcconfig).
           xcodebuild archive \
             -project Redirect.xcodeproj \
             -scheme Redirect \
@@ -140,7 +140,6 @@ jobs:
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="Apple Distribution" \
             DEVELOPMENT_TEAM=FJ855448GS \
-            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_PREFIX \$(PRODUCT_BUNDLE_IDENTIFIER)" \
             OTHER_CODE_SIGN_FLAGS="--keychain $CI_KEYCHAIN" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             REDIRECT_API_URL="$REDIRECT_API_URL" \

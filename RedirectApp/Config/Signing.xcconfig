@@ -1,0 +1,8 @@
+// Signing for Redirect's own targets (the app and both Screen Time extensions).
+//
+// Normally empty: local builds use automatic signing. The TestFlight workflow's
+// ci/asc_signing.py writes build/ci-signing.xcconfig with the App Store profile
+// for each target. It lives here, not on the xcodebuild command line, so it
+// doesn't reach Swift package targets (like Plaid's resource bundle), which
+// can't take a provisioning profile.
+#include? "../build/ci-signing.xcconfig"
