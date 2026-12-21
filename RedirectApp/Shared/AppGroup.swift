@@ -27,6 +27,7 @@ final class SharedStore {
         static let pendingIntercept = "pendingIntercept"
         static let selection = "familyActivitySelection"
         static let plan = "plan"
+        static let deposits = "deposits"
     }
 
     var hasOnboarded: Bool {
@@ -68,8 +69,23 @@ final class SharedStore {
         set { defaults.set(newValue, forKey: Key.selection) }
     }
 
+    /// Every amount moved into the fund, newest last. Drives the "your pace" projection.
+    var deposits: [Deposit] {
+        get {
+            guard let data = defaults.data(forKey: Key.deposits) else { return [] }
+            return (try? JSONDecoder().decode([Deposit].self, from: data)) ?? []
+        }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.deposits) }
+    }
+
     var planRawValue: String? {
         get { defaults.string(forKey: Key.plan) }
         set { defaults.set(newValue, forKey: Key.plan) }
     }
+}
+
+/// One transfer into the emergency fund.
+struct Deposit: Codable, Equatable {
+    let date: Date
+    let cents: Int
 }

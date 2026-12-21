@@ -18,8 +18,22 @@ final class AppModel: ObservableObject {
     @Published private(set) var balanceCents: Int
     @Published private(set) var redirects: Int
 
+    /// Every transfer into the fund; the projection follows these automatically.
+    @Published private(set) var deposits: [Deposit]
+
     // Projection controls (dashboard).
-    @Published var weeklyDollars: Double = 50
+    /// Off: project at the pace they're actually saving. On: "what if I add more".
+    @Published var whatIfEnabled = false {
+        didSet {
+            if whatIfEnabled && !whatIfTouched {
+                whatIfWeekly = Self.suggestedWhatIf(pace: pace.weekly)
+            }
+        }
+    }
+    @Published var whatIfWeekly: Double = 50 {
+        didSet { whatIfTouched = true }
+    }
+    private var whatIfTouched = false
     @Published var years: Double = 40
     @Published var ratePercent: Double = 7
 
@@ -35,6 +49,11 @@ final class AppModel: ObservableObject {
         self.plan = Plan(rawValue: store.planRawValue ?? "") ?? .free
         self.balanceCents = store.balanceCents
         self.redirects = store.redirects
+        // Balances saved before deposits were tracked count as one deposit.
+        if store.deposits.isEmpty && store.balanceCents > 0 {
+            store.deposits = [Deposit(date: store.streakStart ?? Date(), cents: store.balanceCents)]
+        }
+        self.deposits = store.deposits
     }
 
     // MARK: Derived values
@@ -42,20 +61,27 @@ final class AppModel: ObservableObject {
     var streakDays: Int { store.streakDays }
     var balance: Double { Double(balanceCents) / 100 }
     var yearsInt: Int { Int(years.rounded()) }
-    var monthly: Double { Projection.monthlyContribution(fromWeekly: weeklyDollars) }
+    /// What they've actually been redirecting per week lately.
+    var pace: Projection.Pace { Projection.weeklyPace(deposits: deposits) }
 
-    var projectedTotal: Double {
-        Projection.futureValue(principal: balance, monthlyContribution: monthly,
-                               annualRatePercent: ratePercent, years: yearsInt)
-    }
+    /// The weekly amount the projection uses right now.
+    var weeklyDollars: Double { whatIfEnabled ? whatIfWeekly : pace.weekly }
 
-    var projectedContributed: Double {
-        Projection.contributed(principal: balance, monthlyContribution: monthly, years: yearsInt)
-    }
-
+    /// Year-by-year projection for the chart (year 0 = today).
     var chartPoints: [Projection.Point] {
-        Projection.points(principal: balance, weekly: weeklyDollars,
+        Projection.yearly(principal: balance, weekly: weeklyDollars,
                           annualRatePercent: ratePercent, years: yearsInt)
+    }
+
+    /// The same projection at their real pace, drawn for comparison in what-if mode.
+    var pacePoints: [Projection.Point] {
+        Projection.yearly(principal: balance, weekly: pace.weekly,
+                          annualRatePercent: ratePercent, years: yearsInt)
+    }
+
+    /// A round "a bit more than now" starting point for the what-if stepper.
+    static func suggestedWhatIf(pace: Double) -> Double {
+        min(500, max(10, (pace / 5).rounded(.up) * 5 + 10))
     }
 
     func futureValue(ofOneTime dollars: Double) -> Double {
@@ -74,6 +100,8 @@ final class AppModel: ObservableObject {
         try await savings.transferToSavings(cents: cents)
         balanceCents += cents
         redirects += 1
+        deposits.append(Deposit(date: Date(), cents: cents))
+        store.deposits = deposits
         store.balanceCents = balanceCents
         store.redirects = redirects
     }

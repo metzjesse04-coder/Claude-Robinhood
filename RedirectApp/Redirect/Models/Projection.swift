@@ -41,6 +41,40 @@ enum Projection {
         principal + monthlyContribution * Double(years * 12)
     }
 
+    /// One point per year from now (year 0) to the horizon, for the growth chart.
+    static func yearly(principal: Double,
+                       weekly: Double,
+                       annualRatePercent: Double,
+                       years: Int) -> [Point] {
+        let monthly = monthlyContribution(fromWeekly: weekly)
+        return (0...max(0, years)).map { year in
+            let total = futureValue(principal: principal, monthlyContribution: monthly,
+                                    annualRatePercent: annualRatePercent, years: year)
+            let paidIn = contributed(principal: principal, monthlyContribution: monthly, years: year)
+            return Point(year: year, contributed: paidIn, growth: max(0, total - paidIn))
+        }
+    }
+
+    /// How much someone is actually redirecting per week, in dollars.
+    ///
+    /// Averages the deposits over the recent window: the time since their first
+    /// deposit, at least one week and at most `windowWeeks`. No deposits → 0.
+    static func weeklyPace(deposits: [Deposit], now: Date = Date(), windowWeeks: Int = 12) -> Pace {
+        guard let first = deposits.map(\.date).min() else { return Pace(weekly: 0, weeks: 0) }
+        let daysSinceFirst = max(0, now.timeIntervalSince(first) / 86_400)
+        let weeks = min(Double(windowWeeks), max(1, daysSinceFirst / 7))
+        let windowStart = now.addingTimeInterval(-weeks * 7 * 86_400)
+        let cents = deposits.filter { $0.date >= windowStart && $0.date <= now }.reduce(0) { $0 + $1.cents }
+        return Pace(weekly: Double(cents) / 100 / weeks, weeks: Int(weeks.rounded(.up)))
+    }
+
+    struct Pace: Equatable {
+        /// Dollars per week.
+        let weekly: Double
+        /// How many weeks the average covers (0 when there's no history yet).
+        let weeks: Int
+    }
+
     /// Evenly spaced checkpoints for the bar chart (e.g. 40 years → 8, 16, 24, 32, 40).
     static func points(principal: Double,
                        weekly: Double,
@@ -69,6 +103,23 @@ enum Money {
 
     static func format(_ dollars: Double) -> String {
         formatter.string(from: NSNumber(value: dollars.rounded())) ?? "$\(Int(dollars.rounded()))"
+    }
+
+    /// Short axis labels: $0, $950, $12K, $1.2M.
+    static func compact(_ dollars: Double) -> String {
+        let value = abs(dollars)
+        switch value {
+        case 1_000_000...:
+            return "$" + trimmed(value / 1_000_000) + "M"
+        case 1_000...:
+            return "$" + trimmed(value / 1_000) + "K"
+        default:
+            return "$\(Int(value.rounded()))"
+        }
+    }
+
+    private static func trimmed(_ value: Double) -> String {
+        value >= 10 || value == value.rounded() ? "\(Int(value.rounded()))" : String(format: "%.1f", value)
     }
 
     static func format(cents: Int) -> String {

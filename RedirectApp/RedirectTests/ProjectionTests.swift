@@ -41,3 +41,53 @@ final class ProjectionTests: XCTestCase {
         XCTAssertEqual(points.map(\.year), [1, 2])
     }
 }
+
+/// The projection follows what's actually being deposited.
+final class PaceTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private func daysAgo(_ days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
+
+    func testNoDepositsMeansNoPace() {
+        XCTAssertEqual(Projection.weeklyPace(deposits: [], now: now), .init(weekly: 0, weeks: 0))
+    }
+
+    func testFirstWeekCountsAsOneWeek() {
+        let pace = Projection.weeklyPace(deposits: [Deposit(date: daysAgo(2), cents: 4_000)], now: now)
+        XCTAssertEqual(pace.weekly, 40, accuracy: 0.001)
+        XCTAssertEqual(pace.weeks, 1)
+    }
+
+    func testAveragesOverWeeksSinceFirstDeposit() {
+        let deposits = [Deposit(date: daysAgo(28), cents: 6_000), Deposit(date: daysAgo(3), cents: 2_000)]
+        let pace = Projection.weeklyPace(deposits: deposits, now: now)
+        XCTAssertEqual(pace.weekly, 20, accuracy: 0.001)   // $80 over 4 weeks
+        XCTAssertEqual(pace.weeks, 4)
+    }
+
+    func testOldDepositsFallOutOfTheWindow() {
+        let deposits = [Deposit(date: daysAgo(200), cents: 100_000), Deposit(date: daysAgo(10), cents: 12_000)]
+        let pace = Projection.weeklyPace(deposits: deposits, now: now, windowWeeks: 12)
+        XCTAssertEqual(pace.weekly, 10, accuracy: 0.001)   // only the $120 in the last 12 weeks
+        XCTAssertEqual(pace.weeks, 12)
+    }
+
+    func testYearlyPointsStartTodayAndMatchFutureValue() {
+        let points = Projection.yearly(principal: 1_240, weekly: 50, annualRatePercent: 7, years: 40)
+        XCTAssertEqual(points.count, 41)
+        XCTAssertEqual(points.first!.total, 1_240, accuracy: 0.001)
+        XCTAssertEqual(points.last!.total, 588_935.72, accuracy: 0.5)
+    }
+
+    func testCompactMoney() {
+        XCTAssertEqual(Money.compact(0), "$0")
+        XCTAssertEqual(Money.compact(950), "$950")
+        XCTAssertEqual(Money.compact(1_500), "$1.5K")
+        XCTAssertEqual(Money.compact(250_000), "$250K")
+        XCTAssertEqual(Money.compact(1_200_000), "$1.2M")
+    }
+
+    func testWhatIfSuggestionIsABitMoreThanPace() {
+        XCTAssertEqual(AppModel.suggestedWhatIf(pace: 0), 10)
+        XCTAssertEqual(AppModel.suggestedWhatIf(pace: 23), 35)
+    }
+}

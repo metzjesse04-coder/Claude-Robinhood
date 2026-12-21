@@ -1,0 +1,246 @@
+import SwiftUI
+import Charts
+
+/// "What this could become": follows what the user actually redirects, with an
+/// optional what-if amount to see where adding more would take them.
+struct ProjectionCard: View {
+    @EnvironmentObject private var model: AppModel
+    /// The year the user is touching on the chart; nil shows the horizon.
+    @State private var selectedYear: Int?
+
+    private var points: [Projection.Point] { model.chartPoints }
+    private var shown: Projection.Point? {
+        guard let last = points.last else { return nil }
+        guard let year = selectedYear else { return last }
+        return points.first { $0.year == year } ?? last
+    }
+    private var paceAtHorizon: Double { model.pacePoints.last?.total ?? 0 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            modePicker
+            headline
+            chart
+            legend
+            controls
+            Text("Estimates only, not guaranteed. 4% reflects a high-yield savings rate; 7% reflects long-run stock index averages, which can lose value.")
+                .font(.caption2).foregroundStyle(Theme.muted)
+        }
+        .card()
+        .animation(.easeInOut(duration: 0.25), value: model.whatIfEnabled)
+    }
+
+    // MARK: Pieces
+
+    private var modePicker: some View {
+        Picker("Projection", selection: $model.whatIfEnabled) {
+            Text("My pace").tag(false)
+            Text("What if I add more").tag(true)
+        }
+        .pickerStyle(.segmented)
+    }
+
+    private var headline: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(headlineLabel)
+                .font(.footnote.weight(.medium)).foregroundStyle(Theme.muted)
+            Text(Money.format(shown?.total ?? 0))
+                .font(Theme.display(38)).foregroundStyle(Theme.accent)
+                .monospacedDigit()
+            if let shown {
+                Text("You put in \(Money.format(shown.contributed)) · growth adds \(Money.format(shown.growth))")
+                    .font(.footnote).foregroundStyle(Theme.muted)
+            }
+            if model.whatIfEnabled, selectedYear == nil, let total = shown?.total, total > paceAtHorizon {
+                Label("\(Money.format(total - paceAtHorizon)) more than your current pace", systemImage: "arrow.up.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.accentDeep)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(Theme.accentSoft, in: Capsule())
+                    .padding(.top, 4)
+            }
+        }
+    }
+
+    private var headlineLabel: String {
+        let year = selectedYear ?? model.yearsInt
+        let when = year == 0 ? "Today" : "In \(year) year\(year == 1 ? "" : "s")"
+        if model.whatIfEnabled {
+            return "\(when), adding \(Money.format(model.whatIfWeekly)) a week"
+        }
+        return model.pace.weekly > 0 ? "\(when), at your current pace" : "\(when), with what you've saved so far"
+    }
+
+    private var chart: some View {
+        Chart {
+            ForEach(points) { point in
+                AreaMark(x: .value("Year", point.year), y: .value("Total", point.total),
+                         series: .value("Series", "growth"), stacking: .unstacked)
+                    .foregroundStyle(
+                        LinearGradient(colors: [Theme.accent.opacity(0.35), Theme.accent.opacity(0.04)],
+                                       startPoint: .top, endPoint: .bottom))
+                    .interpolationMethod(.monotone)
+            }
+            ForEach(points) { point in
+                AreaMark(x: .value("Year", point.year), y: .value("Saved", point.contributed),
+                         series: .value("Series", "saved"), stacking: .unstacked)
+                    .foregroundStyle(Theme.contributed.opacity(0.55))
+                    .interpolationMethod(.monotone)
+            }
+            if model.whatIfEnabled {
+                ForEach(model.pacePoints) { point in
+                    LineMark(x: .value("Year", point.year), y: .value("Total", point.total),
+                             series: .value("Series", "pace"))
+                        .foregroundStyle(Theme.muted)
+                        .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+                        .interpolationMethod(.monotone)
+                }
+            }
+            ForEach(points) { point in
+                LineMark(x: .value("Year", point.year), y: .value("Total", point.total),
+                         series: .value("Series", "total"))
+                    .foregroundStyle(Theme.accent)
+                    .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .interpolationMethod(.monotone)
+            }
+            if let shown {
+                if selectedYear != nil {
+                    RuleMark(x: .value("Year", shown.year))
+                        .foregroundStyle(Theme.border)
+                        .lineStyle(StrokeStyle(lineWidth: 1))
+                }
+                PointMark(x: .value("Year", shown.year), y: .value("Total", shown.total))
+                    .symbolSize(90)
+                    .foregroundStyle(Theme.accent)
+                PointMark(x: .value("Year", shown.year), y: .value("Total", shown.total))
+                    .symbolSize(25)
+                    .foregroundStyle(.white)
+            }
+        }
+        .chartXScale(domain: 0...max(1, model.yearsInt))
+        .chartXAxis {
+            AxisMarks(values: xTicks) { value in
+                AxisValueLabel {
+                    if let year = value.as(Int.self) {
+                        Text(year == 0 ? "Now" : "\(year)y")
+                    }
+                }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) { value in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [2, 3]))
+                    .foregroundStyle(Theme.border)
+                AxisValueLabel {
+                    if let dollars = value.as(Double.self) {
+                        Text(Money.compact(dollars))
+                    }
+                }
+            }
+        }
+        .chartOverlay { proxy in
+            GeometryReader { geo in
+                Rectangle().fill(.clear).contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { drag in
+                                let x = drag.location.x - geo[proxy.plotAreaFrame].origin.x
+                                if let year = proxy.value(atX: x, as: Double.self) {
+                                    selectedYear = min(max(Int(year.rounded()), 0), model.yearsInt)
+                                }
+                            }
+                            .onEnded { _ in selectedYear = nil }
+                    )
+            }
+        }
+        .frame(height: 210)
+        .accessibilityElement()
+        .accessibilityLabel("Projected savings over \(model.yearsInt) years")
+        .accessibilityValue("\(Money.format(points.last?.total ?? 0)) after \(model.yearsInt) years")
+    }
+
+    /// About five evenly spaced year labels, always including now and the horizon.
+    private var xTicks: [Int] {
+        let years = max(1, model.yearsInt)
+        let step = max(1, Int((Double(years) / 4).rounded()))
+        var ticks = Array(stride(from: 0, to: years, by: step))
+        if let last = ticks.last, years - last < step / 2, last != 0 { ticks.removeLast() }
+        return ticks + [years]
+    }
+
+    private var legend: some View {
+        HStack(spacing: 14) {
+            legendItem(color: Theme.contributed, label: "What you saved")
+            legendItem(color: Theme.accent, label: "With growth")
+            if model.whatIfEnabled {
+                HStack(spacing: 6) {
+                    Rectangle().fill(Theme.muted).frame(width: 12, height: 1.5)
+                    Text("Your pace")
+                }
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(Theme.muted)
+    }
+
+    private func legendItem(color: Color, label: String) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 10)
+            Text(label)
+        }
+    }
+
+    @ViewBuilder
+    private var controls: some View {
+        if model.whatIfEnabled {
+            Stepper(value: $model.whatIfWeekly, in: 5...500, step: 5) {
+                HStack {
+                    Text("Add each week").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text(Money.format(model.whatIfWeekly)).font(.headline).monospacedDigit()
+                }
+            }
+        } else {
+            HStack(spacing: 12) {
+                Image(systemName: "chart.line.uptrend.xyaxis")
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 36, height: 36)
+                    .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    if model.pace.weekly > 0 {
+                        Text("You're redirecting about \(Money.format(model.pace.weekly)) a week")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Based on your last \(model.pace.weeks) week\(model.pace.weeks == 1 ? "" : "s"). Updates automatically as you save.")
+                            .font(.caption).foregroundStyle(Theme.muted)
+                    } else {
+                        Text("Your pace starts with your first redirect")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Each time you save instead of betting, this projection updates on its own.")
+                            .font(.caption).foregroundStyle(Theme.muted)
+                    }
+                }
+            }
+        }
+
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Time horizon").font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("\(model.yearsInt) yrs").font(.subheadline.weight(.semibold)).monospacedDigit()
+            }
+            Slider(value: $model.years, in: 1...40, step: 1)
+                .tint(Theme.accent)
+                .accessibilityLabel("Time horizon in years")
+        }
+
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Assumed return").font(.subheadline.weight(.semibold))
+            Picker("Assumed return", selection: $model.ratePercent) {
+                Text("4% · Savings").tag(4.0)
+                Text("7% · Index fund").tag(7.0)
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+}
