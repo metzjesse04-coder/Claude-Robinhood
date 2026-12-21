@@ -1,7 +1,7 @@
 import SwiftUI
 import FamilyControls
 
-/// Protection tab: what's blocked on this phone, strict mode, and the
+/// Protection tab: picked apps, strict mode (betting websites), and the
 /// self-exclusion guide that stops bets everywhere else.
 struct ProtectionView: View {
     @EnvironmentObject private var screenTime: ScreenTimeManager
@@ -55,7 +55,8 @@ struct ProtectionView: View {
                     HStack {
                         Label("Betting websites", systemImage: "globe")
                         Spacer()
-                        Text("\(GamblingDomains.all.count) blocked automatically").foregroundStyle(Theme.muted)
+                        Text(screenTime.strictMode ? "\(GamblingDomains.all.count) blocked" : "Off · use strict mode")
+                            .foregroundStyle(Theme.muted)
                     }
                     .font(.subheadline.weight(.semibold))
                     .frame(minHeight: 44)

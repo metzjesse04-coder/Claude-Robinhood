@@ -39,7 +39,7 @@ struct AppsToLookFor: View {
                 .font(.subheadline.weight(.semibold))
             Text(GamblingApps.common.joined(separator: " · "))
                 .font(.footnote).foregroundStyle(Theme.muted)
-            Text("Common betting websites are already blocked for you.")
+            Text("Tap the button above, then search for each one and tick it.")
                 .font(.caption).foregroundStyle(Theme.muted)
         }
         .card()
@@ -87,7 +87,7 @@ struct PickAppsReminder: View {
             Image(systemName: "exclamationmark.circle.fill")
                 .foregroundStyle(.orange)
                 .accessibilityHidden(true)
-            Text("Pick your betting apps in the list, even with strict mode on. Only apps you pick show Redirect's \"Don't bet\" screen, and they keep showing it if they're deleted and downloaded again.")
+            Text("Pick your betting apps in the list. Only apps you pick show Redirect's \"Don't bet\" screen when you open them.")
                 .font(.footnote)
         }
         .padding(14)
@@ -96,7 +96,7 @@ struct PickAppsReminder: View {
     }
 }
 
-/// The strict-mode switch, with an honest note about what else it blocks.
+/// The strict-mode switch: blocks the common betting websites.
 struct StrictModeToggle: View {
     @EnvironmentObject private var screenTime: ScreenTimeManager
     @State private var confirmTurnOff = false
@@ -111,12 +111,12 @@ struct StrictModeToggle: View {
             )) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Strict mode").font(.subheadline.weight(.semibold))
-                    Text("Hides every app rated 17+, which includes real-money betting apps you didn't pick. Hidden apps don't show Redirect's screen; they just won't open.")
+                    Text("Blocks \(GamblingDomains.all.count) common betting websites, like draftkings.com, fanduel.com and stake.com, in Safari and other browsers.")
                         .font(.caption).foregroundStyle(Theme.muted)
                 }
             }
             .tint(Theme.accent)
-            Text("Also blocks other 17+ apps, like Reddit, X and dating apps.")
+            Text("Pair it with Block app downloads so deleted betting apps can't be downloaded again.")
                 .font(.caption).foregroundStyle(Theme.muted)
         }
         .card()
@@ -124,7 +124,7 @@ struct StrictModeToggle: View {
             Button("Turn off strict mode", role: .destructive) { screenTime.strictMode = false }
             Button("Keep it on", role: .cancel) {}
         } message: {
-            Text("Betting apps you didn't pick yourself will be able to open again.")
+            Text("Betting websites will open again in your browser.")
         }
     }
 }

@@ -9,8 +9,8 @@ final class ScreenTimeManager: ObservableObject {
     @Published var selection = FamilyActivitySelection()
     @Published private(set) var isAuthorized = false
     @Published var lastError: String?
-    /// Blocks every app rated for adults. Catches all real-money betting apps,
-    /// including ones the user didn't pick, but also other adult-rated apps.
+    /// Blocks the common betting websites by name, in Safari and in-app browsers.
+    /// Off until the user turns it on; picked apps are handled separately.
     @Published var strictMode: Bool {
         didSet {
             store.strictMode = strictMode
@@ -80,13 +80,13 @@ final class ScreenTimeManager: ObservableObject {
         settings.shield.webDomainCategories =
             selection.categoryTokens.isEmpty ? nil : .specific(selection.categoryTokens)
 
-        // Also block known gambling sites by name, in Safari and in-app browsers.
-        settings.webContent.blockedByFilter =
-            .specific(Set(GamblingDomains.all.map { WebDomain(domain: $0) }))
+        // Strict mode: block known betting sites by name, in Safari and in-app browsers.
+        settings.webContent.blockedByFilter = strictMode
+            ? .specific(Set(GamblingDomains.all.map { WebDomain(domain: $0) }))
+            : nil
 
-        // Strict mode: App Store rating limit 12+ (300), which hides 17+ apps
-        // and stops them opening. Every real-money gambling app is rated 17+.
-        settings.appStore.maximumRating = strictMode ? 300 : nil
+        // Earlier test builds used an App Store age limit for strict mode; always clear it.
+        settings.appStore.maximumRating = nil
 
         // Block downloads: no new or re-downloaded apps until it's turned off.
         settings.application.denyAppInstallation = blockDownloads ? true : nil
@@ -97,10 +97,10 @@ final class ScreenTimeManager: ObservableObject {
         var parts: [String] = []
         let apps = selection.applicationTokens.count + selection.categoryTokens.count
         if apps > 0 { parts.append("\(apps) app\(apps == 1 ? "" : "s")") }
-        parts.append("\(GamblingDomains.all.count + selection.webDomainTokens.count) betting sites")
-        if strictMode { parts.append("all 17+ apps") }
+        let sites = (strictMode ? GamblingDomains.all.count : 0) + selection.webDomainTokens.count
+        if sites > 0 { parts.append("\(sites) betting site\(sites == 1 ? "" : "s")") }
         if blockDownloads { parts.append("app downloads") }
-        return parts.joined(separator: " · ")
+        return parts.isEmpty ? "Nothing picked yet" : parts.joined(separator: " · ")
     }
 
     /// Removes every block. Should sit behind a cooling-off period in the real app.

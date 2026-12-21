@@ -81,7 +81,7 @@ private struct BlockAppsStep: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Choose what to block").font(Theme.display(28)).padding(.top, 24)
-                Text("Pick your betting apps and Redirect will pause them. Common betting websites are blocked for you automatically. Redirect never sees which apps you use.")
+                Text("Pick the betting apps you want Redirect to step in on. When you open one, you'll see \"Don't bet. Put it in Redirect instead.\" Redirect never sees which apps you use.")
                     .foregroundStyle(Theme.muted)
 
                 if !screenTime.isAuthorized {

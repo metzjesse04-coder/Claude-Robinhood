@@ -79,7 +79,7 @@ final class SharedStore {
         set { defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.deposits) }
     }
 
-    /// Strict mode: hide and block every app rated for adults (all real-money betting apps).
+    /// Strict mode: block the common betting websites by name.
     var strictMode: Bool {
         get { defaults.bool(forKey: Key.strictMode) }
         set { defaults.set(newValue, forKey: Key.strictMode) }
