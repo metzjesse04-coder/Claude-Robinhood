@@ -49,8 +49,13 @@ jobs:
           chmod 600 "$KEY_PATH"
           echo "ASC_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
 
-      - name: Show Xcode version
-        run: xcodebuild -version
+      - name: Use the newest installed Xcode
+        # App Store Connect only accepts builds made with a recent SDK.
+        run: |
+          ls -d /Applications/Xcode*.app
+          NEWEST=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$NEWEST/Contents/Developer"
+          xcodebuild -version
 
       - name: Generate Xcode project
         run: |
