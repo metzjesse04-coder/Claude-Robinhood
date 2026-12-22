@@ -7,6 +7,7 @@ struct RedirectApp: App {
     @StateObject private var model = AppModel()
     @StateObject private var screenTime = ScreenTimeManager()
     @StateObject private var vault = VaultModel()
+    @StateObject private var account = AccountModel()
 
     var body: some Scene {
         WindowGroup {
@@ -14,6 +15,7 @@ struct RedirectApp: App {
                 .environmentObject(model)
                 .environmentObject(screenTime)
                 .environmentObject(vault)
+                .environmentObject(account)
                 .tint(Theme.accent)
                 // The design is light; without this, dark-mode phones get white
                 // text on Apple's controls over our light backgrounds.

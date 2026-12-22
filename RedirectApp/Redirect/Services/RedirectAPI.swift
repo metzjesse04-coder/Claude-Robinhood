@@ -75,6 +75,45 @@ struct Autosave: Codable, Equatable {
     }
 }
 
+/// The signed-in state of this phone's account.
+struct Account: Codable, Equatable {
+    let userId: String
+    let signedIn: Bool
+    let email: String?
+    let providers: [String]
+}
+
+/// The result of signing in. `token` is set when the phone switched to an existing account.
+struct SignInResult: Codable {
+    let userId: String
+    let signedIn: Bool
+    let email: String?
+    let providers: [String]
+    let token: String?
+    let restored: Bool
+    let progress: Progress?
+
+    var account: Account { Account(userId: userId, signedIn: signedIn, email: email, providers: providers) }
+}
+
+/// The streak and saves kept on the phone, backed up for signed-in accounts.
+struct Progress: Codable, Equatable {
+    struct Save: Codable, Equatable {
+        let date: String
+        let cents: Int
+    }
+    let streakStart: String?
+    let bestStreakDays: Int
+    let balanceCents: Int
+    let redirects: Int
+    let deposits: [Save]
+}
+
+struct AuthOptions: Codable {
+    let apple: Bool
+    let email: Bool
+}
+
 /// The result of "Move it now".
 struct MoveNowResult: Codable, Equatable {
     let amountCents: Int
@@ -214,6 +253,49 @@ actor RedirectAPI {
     func recordRedirect(cents: Int, idempotencyKey: String) async throws -> RedirectEntry {
         try await send("POST", "/v1/transfers/redirect",
                        body: ["amountCents": cents, "idempotencyKey": idempotencyKey])
+    }
+
+    // MARK: Accounts
+
+    func authOptions() async throws -> AuthOptions { try await send("GET", "/v1/auth/options") }
+
+    func account() async throws -> Account { try await send("GET", "/v1/me") }
+
+    func signInWithApple(identityToken: String, nonce: String) async throws -> SignInResult {
+        let result: SignInResult = try await send("POST", "/v1/auth/apple",
+                                                  body: ["identityToken": identityToken, "nonce": nonce])
+        adopt(result)
+        return result
+    }
+
+    func startEmailSignIn(email: String) async throws {
+        struct Sent: Decodable { let sent: Bool }
+        let _: Sent = try await send("POST", "/v1/auth/email/start", body: ["email": email])
+    }
+
+    func verifyEmail(email: String, code: String) async throws -> SignInResult {
+        let result: SignInResult = try await send("POST", "/v1/auth/email/verify", body: ["email": email, "code": code])
+        adopt(result)
+        return result
+    }
+
+    /// Signs this phone out; next time it starts a fresh anonymous account.
+    func signOut() async throws {
+        guard Self.hasAccount else { return }
+        let _: Empty = try await send("POST", "/v1/auth/sign-out")
+        Keychain.delete(Self.tokenKey)
+    }
+
+    func saveProgress(_ progress: Progress) async throws {
+        struct Saved: Decodable {}
+        let data = try JSONEncoder().encode(progress)
+        let body = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        let _: Saved = try await send("PUT", "/v1/me/progress", body: body)
+    }
+
+    /// Signing in to an existing account hands this phone a new token for it.
+    private func adopt(_ result: SignInResult) {
+        if let token = result.token { Keychain.save(token, for: Self.tokenKey) }
     }
 
     /// Deletes the account on the server and revokes every bank connection.

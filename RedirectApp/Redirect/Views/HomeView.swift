@@ -26,6 +26,7 @@ struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var screenTime: ScreenTimeManager
     @EnvironmentObject private var vault: VaultModel
+    @EnvironmentObject private var account: AccountModel
     @State private var showVaultSetup = false
     @State private var showAutosaveSetup = false
     @State private var showSettings = false
@@ -69,6 +70,7 @@ struct HomeView: View {
                 .environmentObject(model)
                 .environmentObject(screenTime)
                 .environmentObject(vault)
+                .environmentObject(account)
         }
         .sheet(isPresented: $showStreak) { StreakView().environmentObject(model) }
     }

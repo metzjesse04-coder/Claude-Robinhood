@@ -1,11 +1,19 @@
 import SwiftUI
 import FamilyControls
 
-/// Three steps: welcome → protect this phone → turn on alerts. Everything is free.
+/// Welcome → save your progress (optional account) → protect this phone →
+/// turn on alerts. Everything is free.
 struct OnboardingView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var screenTime: ScreenTimeManager
+    @EnvironmentObject private var account: AccountModel
     @State private var step = 1
+
+    /// The account step only appears when the app can reach the server.
+    private var steps: [Step] { account.isAvailable ? [.welcome, .account, .block, .alerts] : [.welcome, .block, .alerts] }
+    private enum Step { case welcome, account, block, alerts }
+    private var current: Step { steps[min(step, steps.count) - 1] }
+    private func next() { withAnimation { step = min(step + 1, steps.count) } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -21,10 +29,10 @@ struct OnboardingView: View {
                     }
                     Text("Redirect").font(.title2.bold())
                     Spacer()
-                    Text("Step \(step) of 3").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+                    Text("Step \(step) of \(steps.count)").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
                 }
                 HStack(spacing: 6) {
-                    ForEach(1...3, id: \.self) { i in
+                    ForEach(1...steps.count, id: \.self) { i in
                         Capsule()
                             .fill(i <= step ? Theme.accent : Theme.border)
                             .frame(height: 4)
@@ -36,10 +44,11 @@ struct OnboardingView: View {
             .padding(.horizontal, 20)
             .padding(.top, 12)
 
-            switch step {
-            case 1: WelcomeStep { step = 2 }
-            case 2: BlockAppsStep { step = 3 }
-            default: AlertsStep { model.completeOnboarding() }
+            switch current {
+            case .welcome: WelcomeStep(next: next)
+            case .account: SignUpView(onboarding: true, finish: next)
+            case .block: BlockAppsStep(next: next)
+            case .alerts: AlertsStep { model.completeOnboarding() }
             }
         }
         .background(Theme.ground.ignoresSafeArea())

@@ -101,7 +101,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
     authed.put('/v1/me/progress', async (request) => {
       const progress = z
         .object({
-          streakStart: z.string().datetime({ offset: true }).nullable(),
+          streakStart: z.string().datetime({ offset: true }).nullable().default(null),
           bestStreakDays: z.number().int().min(0).max(100_000),
           balanceCents: z.number().int().min(0).max(1_000_000_000),
           redirects: z.number().int().min(0).max(1_000_000),

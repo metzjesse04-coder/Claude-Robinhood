@@ -125,6 +125,44 @@ final class AppModel: ObservableObject {
         refreshStreak()
     }
 
+    // MARK: Backup (signed-in accounts)
+
+    /// The streak and saves, in the shape the server backs up.
+    var progress: Progress {
+        let iso = ISO8601DateFormatter()
+        return Progress(
+            streakStart: store.streakStart.map { iso.string(from: $0) },
+            bestStreakDays: bestStreakDays,
+            balanceCents: balanceCents,
+            redirects: redirects,
+            deposits: deposits.suffix(5_000).map { Progress.Save(date: iso.string(from: $0.date), cents: $0.cents) }
+        )
+    }
+
+    /// Brings back progress saved to the account (signing in on a new phone).
+    /// Keeps whatever this phone already has: the earlier streak start, the
+    /// longer best streak, and every save from both.
+    func restore(_ saved: Progress) {
+        let iso = ISO8601DateFormatter()
+        if let raw = saved.streakStart, let start = iso.date(from: raw) {
+            store.streakStart = min(start, store.streakStart ?? start)
+        }
+        store.bestStreakDays = max(store.bestStreakDays, saved.bestStreakDays)
+
+        let restored = saved.deposits.compactMap { s in iso.date(from: s.date).map { Deposit(date: $0, cents: s.cents) } }
+        var seen = Set<String>()
+        let merged = (deposits + restored)
+            .sorted { $0.date < $1.date }
+            .filter { seen.insert("\(Int($0.date.timeIntervalSince1970))-\($0.cents)").inserted }
+        deposits = merged
+        balanceCents = max(merged.reduce(0) { $0 + $1.cents }, saved.balanceCents)
+        redirects = max(merged.count, saved.redirects)
+        store.deposits = deposits
+        store.balanceCents = balanceCents
+        store.redirects = redirects
+        refreshStreak()
+    }
+
     /// Forgets everything on this phone and goes back to the welcome screen.
     func resetAll() {
         store.resetAll()

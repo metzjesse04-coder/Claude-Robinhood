@@ -5,7 +5,10 @@ struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var screenTime: ScreenTimeManager
     @EnvironmentObject private var vault: VaultModel
+    @EnvironmentObject private var account: AccountModel
     @Environment(\.dismiss) private var dismiss
+    @State private var showSignUp = false
+    @State private var confirmSignOut = false
     @State private var showVaultSetup = false
     @State private var showStreak = false
     @State private var confirmDelete = false
@@ -20,6 +23,27 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                if account.isAvailable {
+                    Section {
+                        if account.isSignedIn {
+                            row("Signed in", value: account.displayName, icon: "person.crop.circle.fill")
+                            Button("Sign out") { confirmSignOut = true }
+                                .foregroundStyle(Theme.accent)
+                        } else {
+                            Button { showSignUp = true } label: {
+                                row("Create an account or sign in", value: "", icon: "person.crop.circle.badge.plus",
+                                    chevron: true)
+                            }
+                        }
+                    } header: {
+                        Text("Account")
+                    } footer: {
+                        Text(account.isSignedIn
+                             ? "Your streak, saves and vault are backed up to your account."
+                             : "Free. Keeps your streak, saves and vault safe if you change phones.")
+                    }
+                }
+
                 Section("Your progress") {
                     Button { showStreak = true } label: {
                         row("Bet-free streak", value: "\(model.streakDays) day\(model.streakDays == 1 ? "" : "s")",
@@ -92,6 +116,32 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $showVaultSetup) { VaultSetupView().environmentObject(vault) }
             .sheet(isPresented: $showStreak) { StreakView().environmentObject(model) }
+            .sheet(isPresented: $showSignUp) {
+                NavigationStack {
+                    SignUpView { showSignUp = false }
+                        .background(Theme.ground.ignoresSafeArea())
+                        .foregroundStyle(Theme.ink)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Cancel") { showSignUp = false }
+                            }
+                        }
+                }
+                .environmentObject(model)
+                .environmentObject(account)
+                .environmentObject(vault)
+            }
+            .confirmationDialog("Sign out of this phone?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+                Button("Sign out") {
+                    Task {
+                        await account.signOut()
+                        await vault.refresh()
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Your account, vault and banks stay saved. Sign in again any time to get them back. Your blocks stay on.")
+            }
             .confirmationDialog("Delete all your Redirect data?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete my data", role: .destructive) { Task { await deleteEverything() } }
                 Button("Cancel", role: .cancel) {}
@@ -109,6 +159,7 @@ struct SettingsView: View {
             return
         }
         screenTime.removeAllShields()
+        account.forget()
         model.resetAll()
         dismiss()
     }
