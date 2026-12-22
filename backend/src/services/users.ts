@@ -29,7 +29,11 @@ export function createUser(ctx: AppContext): { userId: string; token: string } {
 }
 
 export function findUserByToken(ctx: AppContext, token: string): UserRow | undefined {
-  return ctx.db.prepare('SELECT * FROM users WHERE token_hash = ?').get(sha256Hex(token)) as UserRow | undefined;
+  const hash = sha256Hex(token);
+  return (ctx.db.prepare('SELECT * FROM users WHERE token_hash = ?').get(hash) ??
+    ctx.db
+      .prepare('SELECT u.* FROM users u JOIN sessions s ON s.user_id = u.id WHERE s.token_hash = ?')
+      .get(hash)) as UserRow | undefined;
 }
 
 export function getUser(ctx: AppContext, userId: string): UserRow {

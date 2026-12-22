@@ -40,6 +40,8 @@ const { app, ctx } = await buildApp(
     transfers: new NoMoneyMovementProvider(),
     push,
     webhookVerifier: { verify: async () => false },
+    apple: { verify: async () => { throw new Error('not used'); } },
+    email: null,
     now: () => new Date(),
   },
   { logger: false },

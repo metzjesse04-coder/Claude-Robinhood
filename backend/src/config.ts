@@ -40,6 +40,12 @@ const schema = z.object({
   SWEEP_MAX_CENTS: z.coerce.number().int().positive().default(100_000),
   /** Smallest one-time "Move it now" transfer; smaller saves wait for the weekly sweep. */
   ONE_TIME_MIN_CENTS: z.coerce.number().int().min(100).default(1_000),
+  /** Sign in with Apple: tokens must be issued for this app. */
+  APPLE_BUNDLE_ID: z.string().default('com.jessemetz.redirect'),
+  /** Email sign-in codes are sent with Resend (resend.com). Unset = email sign-in hidden. */
+  RESEND_API_KEY: z.string().optional(),
+  /** The sender, on a domain verified in Resend, e.g. "Redirect <hello@yourdomain.com>". */
+  EMAIL_FROM: z.string().optional(),
   /** Shown on the privacy page as the contact address. */
   SUPPORT_EMAIL: z.email().optional(),
   WITHDRAWAL_HOLD_HOURS: z.coerce.number().min(0).default(72),

@@ -41,9 +41,16 @@ instead. We collect as little as we can, we never sell your data, and we never s
 </ul>
 
 <h2>What we keep on our server</h2>
-<p>Only if you set up a vault or link a bank:</p>
 <ul>
-  <li><b>An anonymous account.</b> A random ID for your phone. We don't ask for your email or phone number.</li>
+  <li><b>Your account.</b> A random ID for your phone. If you create an account to save your progress, we also
+      keep how you sign in: your Apple ID's private identifier and email (which can be Apple's "Hide My Email"
+      relay address), or the email address you gave us. We use your email only to send sign-in codes and
+      important account messages, never marketing.</li>
+  <li><b>Your progress</b>, if you created an account: your bet-free streak and the saves you've recorded, so
+      they come back if you change phones.</li>
+</ul>
+<p>If you set up a vault or link a bank, also:</p>
+<ul>
   <li><b>Bank information from Plaid.</b> When you link a bank through Plaid, we receive your accounts' names,
       last four digits, balances and transactions. We use them to show your vault balance, notice when money
       reaches your vault, and spot gambling charges. We never see or store your bank password.
@@ -61,12 +68,13 @@ Plaid, moves the amount you chose from your checking account to your own savings
 authorization. You can turn automatic saving off at any time in the app.</p>
 
 <h2>Who we share data with</h2>
-<p>Only the services that run Redirect: Plaid (bank linking and transfers), our hosting provider, and Apple
-(notifications). We don't sell or rent your data, and we don't share it with gambling companies, advertisers
+<p>Only the services that run Redirect: Plaid (bank linking and transfers), our hosting provider, Apple
+(Sign in with Apple and notifications), and our email provider (sign-in codes). We don't sell or rent your data, and we don't share it with gambling companies, advertisers
 or data brokers. We may disclose information if the law requires it.</p>
 
 <h2>Deleting your data</h2>
-<p>In the app, open <b>Settings → Delete my data</b>. That deletes your account and saves from our server,
+<p>In the app, open <b>Settings → Delete my data</b>. That deletes your account, sign-in details, progress
+and saves from our server,
 removes our access to your banks, and clears the app's data on your phone. Deleting the app also removes
 everything stored on your phone. Your money stays in your own bank accounts.</p>
 

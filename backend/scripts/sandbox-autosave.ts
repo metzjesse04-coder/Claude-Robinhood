@@ -42,6 +42,8 @@ const { app, ctx } = await buildApp(
     mover: new PlaidMoneyMover(plaid, true),
     push,
     webhookVerifier: { verify: async () => false },
+    apple: { verify: async () => { throw new Error('not used'); } },
+    email: null,
     now: () => now,
   },
   { logger: false },

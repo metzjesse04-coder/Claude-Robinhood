@@ -17,6 +17,15 @@ import {
   moveNow,
   runSweepNowForTesting,
 } from '../services/autosave.js';
+import {
+  accountSummary,
+  getProgress,
+  saveProgress,
+  signInWithApple,
+  signOut,
+  startEmailSignIn,
+  verifyEmailCode,
+} from '../services/auth.js';
 import type { AppContext } from '../services/providers.js';
 import { syncItem, type ItemRow } from '../services/sync.js';
 import { createUser, findUserByToken, getUser, settingsToApi } from '../services/users.js';
@@ -45,6 +54,9 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
     return createUser(ctx);
   });
 
+  /** Which sign-in options the app should show. */
+  app.get('/v1/auth/options', async () => ({ apple: true, email: ctx.email !== null }));
+
   // Everything below needs "Authorization: Bearer <token>".
   await app.register(async (authed) => {
     authed.addHook('preHandler', async (request, reply) => {
@@ -53,6 +65,53 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
       const user = token ? findUserByToken(ctx, token) : undefined;
       if (!user) return reply.code(401).send({ error: 'unauthorized' });
       request.userId = user.id;
+    });
+
+    // Accounts: attach Sign in with Apple or an email to this phone's account,
+    // or sign back in to an existing account (a new token is then returned).
+    authed.get('/v1/me', async (request) => accountSummary(ctx, request.userId));
+
+    authed.post('/v1/auth/apple', async (request) => {
+      const body = z
+        .object({ identityToken: z.string().min(20).max(10_000), nonce: z.string().min(16).max(200) })
+        .parse(request.body);
+      return signInWithApple(ctx, request.userId, body.identityToken, body.nonce);
+    });
+
+    authed.post('/v1/auth/email/start', async (request) => {
+      const { email } = z.object({ email: z.string().max(254) }).parse(request.body);
+      return startEmailSignIn(ctx, email);
+    });
+
+    authed.post('/v1/auth/email/verify', async (request) => {
+      const body = z.object({ email: z.string().max(254), code: z.string().regex(/^\s*\d{6}\s*$/) }).parse(request.body);
+      return verifyEmailCode(ctx, request.userId, body.email, body.code);
+    });
+
+    /** Signs this phone out. The account (and its bank links) stays for next time. */
+    authed.post('/v1/auth/sign-out', async (request, reply) => {
+      const token = (request.headers.authorization ?? '').slice(7);
+      signOut(ctx, request.userId, token);
+      return reply.code(204).send();
+    });
+
+    /** The streak and saves from the phone, backed up so they come back on a new phone. */
+    authed.get('/v1/me/progress', async (request) => ({ progress: getProgress(ctx, request.userId) }));
+
+    authed.put('/v1/me/progress', async (request) => {
+      const progress = z
+        .object({
+          streakStart: z.string().datetime({ offset: true }).nullable(),
+          bestStreakDays: z.number().int().min(0).max(100_000),
+          balanceCents: z.number().int().min(0).max(1_000_000_000),
+          redirects: z.number().int().min(0).max(1_000_000),
+          deposits: z
+            .array(z.object({ date: z.string().datetime({ offset: true }), cents: z.number().int().min(0).max(100_000_000) }))
+            .max(5_000),
+        })
+        .parse(request.body);
+      saveProgress(ctx, request.userId, progress);
+      return { progress };
     });
 
     authed.get('/v1/me/settings', async (request) => settingsToApi(getUser(ctx, request.userId)));

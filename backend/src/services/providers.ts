@@ -93,6 +93,16 @@ export interface MoveRequest {
   idempotencyKey: string;
 }
 
+/** Checks a Sign in with Apple identity token. Throws if it isn't valid. */
+export interface AppleTokenVerifier {
+  verify(identityToken: string): Promise<{ subject: string; email: string | null; nonce: string | null }>;
+}
+
+/** Sends email (sign-in codes). */
+export interface EmailSender {
+  send(to: string, subject: string, text: string): Promise<void>;
+}
+
 export interface PushSender {
   send(apnsToken: string, message: { title: string; body: string }): Promise<void>;
 }
@@ -116,6 +126,9 @@ export interface AppContext {
   /** Automatic saving (weekly sweep). Null when TRANSFER_PROVIDER is none. */
   mover: MoneyMover | null;
   push: PushSender;
+  apple: AppleTokenVerifier;
+  /** Null when email isn't configured: email sign-in is then hidden. */
+  email: EmailSender | null;
   webhookVerifier: WebhookVerifier;
   now: () => Date;
   log: Logger;

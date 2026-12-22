@@ -104,6 +104,20 @@ To use real bank linking, add sandbox keys from https://dashboard.plaid.com to `
 Plaid needs a public HTTPS URL to send webhooks to (`PLAID_WEBHOOK_URL`); for local
 testing a tunnel such as ngrok or Cloudflare Tunnel works.
 
+## Accounts
+
+Every install starts with an anonymous account (`POST /v1/users`), so the app
+works without signing up. Signing in with Apple or an email code (`auth.ts`)
+attaches that identity to the account. Signing in with the same identity on a
+new phone, or after reinstalling, returns a new token for the existing account:
+its bank links, vault and backed-up progress come back. If the new phone had
+already done something anonymously (a save, a linked bank), it is merged in.
+
+- Apple identity tokens are checked against Apple's keys (`APPLE_BUNDLE_ID`),
+  with a nonce so a token can't be replayed.
+- Email codes need Resend: set `RESEND_API_KEY` and `EMAIL_FROM` (an address on
+  a domain verified in Resend). Without them, the app shows only Apple.
+
 ## Hosting (Render)
 
 `render.yaml` at the repo root sets up a Render web service with a 1 GB disk for
@@ -123,6 +137,13 @@ sending the same key again returns the original result and never moves money twi
 | Method & path | What it does |
 |---|---|
 | `POST /v1/users` | Creates an account for a new install. Returns `{ userId, token }` (the token is shown only once). |
+| `GET /v1/auth/options` | No token needed. Which sign-in options to show: `{ apple, email }`. |
+| `GET /v1/me` | The account: `{ userId, signedIn, email, providers }`. |
+| `POST /v1/auth/apple` | Sign in with Apple: `{ identityToken, nonce }` (the raw nonce whose SHA-256 the app put in the request). |
+| `POST /v1/auth/email/start` | Emails a 6-digit code: `{ email }`. At most 5 an hour per address. |
+| `POST /v1/auth/email/verify` | `{ email, code }`. Codes last 10 minutes, 5 tries. |
+| `POST /v1/auth/sign-out` | Stops this phone's token; the account stays. |
+| `GET/PUT /v1/me/progress` | The app's streak and saves, backed up for signed-in accounts. |
 | `GET /v1/summary` | Balance, held withdrawals, redirect and mirror counts, gambling spend in the last 30 days. |
 | `GET/PUT /v1/me/settings` | Mirror savings: `mirrorEnabled`, `mirrorPercent` (1–200), `mirrorDailyCapCents`. |
 | `PUT /v1/me/push-token` | Saves the device's APNs token. |

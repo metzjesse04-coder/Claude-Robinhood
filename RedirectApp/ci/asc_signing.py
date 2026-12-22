@@ -33,6 +33,9 @@ BUNDLE_IDS = [
 ]
 APP_GROUP = "group.com.jessemetz.redirect"
 REQUIRED_ENTITLEMENTS = ["com.apple.developer.family-controls", "com.apple.security.application-groups"]
+MAIN_APP = "com.jessemetz.redirect"
+# The main app also signs people in with Apple; this script turns it on if needed.
+SIGN_IN_WITH_APPLE = "com.apple.developer.applesignin"
 
 API = "https://api.appstoreconnect.apple.com/v1"
 TMP = Path(os.environ.get("RUNNER_TEMP", "/tmp"))
@@ -50,6 +53,25 @@ def token() -> str:
         algorithm="ES256",
         headers={"kid": os.environ["ASC_KEY_ID"], "typ": "JWT"},
     )
+
+
+def ensure_sign_in_with_apple(bundle_resource_id: str) -> None:
+    """Turns on Sign In with Apple for the App ID if it isn't already (needs an Admin key)."""
+    caps = api("GET", f"/bundleIds/{bundle_resource_id}/bundleIdCapabilities?limit=200")["data"]
+    if any(c["attributes"].get("capabilityType") == "APPLE_ID_AUTH" for c in caps):
+        print("Sign In with Apple: already on")
+        return
+    api("POST", "/bundleIdCapabilities", {
+        "data": {
+            "type": "bundleIdCapabilities",
+            "attributes": {
+                "capabilityType": "APPLE_ID_AUTH",
+                "settings": [{"key": "APPLE_ID_AUTH_APP_CONSENT", "options": [{"key": "PRIMARY_APP_CONSENT"}]}],
+            },
+            "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_resource_id}}},
+        }
+    })
+    print("Sign In with Apple: turned on for the App ID")
 
 
 def api(method: str, path: str, body: dict | None = None) -> dict:
@@ -129,6 +151,8 @@ def setup() -> None:
                  if b["attributes"]["identifier"] == bundle]
         if not found:
             raise SystemExit(f"::error::No App ID '{bundle}' in the developer account. Register it under Certificates, Identifiers & Profiles.")
+        if bundle == MAIN_APP:
+            ensure_sign_in_with_apple(found[0]["id"])
         name = f"Redirect CI {run_id} {bundle}"
         profile = api("POST", "/profiles", {
             "data": {
@@ -153,6 +177,8 @@ def setup() -> None:
         missing = [e for e in REQUIRED_ENTITLEMENTS if e not in entitlements]
         print(f"Profile for {bundle}: entitlements present: "
               f"{', '.join(e.split('.')[-1] for e in REQUIRED_ENTITLEMENTS if e in entitlements) or 'none'}")
+        if bundle == MAIN_APP and SIGN_IN_WITH_APPLE not in entitlements:
+            problems.append(f"{bundle} is missing Sign In with Apple (App ID → Capabilities → Sign In with Apple)")
         if missing:
             problems.append(f"{bundle} is missing {', '.join(missing)}")
         elif APP_GROUP not in entitlements.get("com.apple.security.application-groups", []):

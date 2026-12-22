@@ -5,6 +5,8 @@ import { buildApp } from '../src/server.js';
 import { FakeMoneyMover, MockTransferProvider, NoMoneyMovementProvider } from '../src/services/mocks.js';
 import type {
   AppContext,
+  AppleTokenVerifier,
+  EmailSender,
   BankAccount,
   BankDataProvider,
   NormalizedTransaction,
@@ -46,6 +48,27 @@ export class FakeBank implements BankDataProvider {
   }
 }
 
+/** Sign in with Apple stand-in: the "token" is JSON with the claims. */
+export const fakeApple: AppleTokenVerifier = {
+  async verify(identityToken: string) {
+    const claims = JSON.parse(identityToken) as { sub: string; email?: string; nonce?: string; bad?: boolean };
+    if (claims.bad) throw new Error('bad token');
+    return { subject: claims.sub, email: claims.email ?? null, nonce: claims.nonce ?? null };
+  },
+};
+
+export class FakeEmail implements EmailSender {
+  sent: Array<{ to: string; subject: string; text: string }> = [];
+  async send(to: string, subject: string, text: string) {
+    this.sent.push({ to, subject, text });
+  }
+  /** The six-digit code in the last email to this address. */
+  lastCode(to: string): string {
+    const mail = [...this.sent].reverse().find((m) => m.to === to);
+    return mail?.subject.slice(0, 6) ?? '';
+  }
+}
+
 export class FakePush implements PushSender {
   sent: Array<{ token: string; body: string }> = [];
   async send(token: string, message: { title: string; body: string }) {
@@ -75,12 +98,14 @@ export interface TestApp {
   push: FakePush;
   clock: { now: Date };
   mover: FakeMoneyMover;
+  email: FakeEmail;
   /** Creates a user and returns auth headers for it. */
   newUser(): Promise<{ userId: string; headers: Record<string, string> }>;
 }
 
-export async function makeTestApp(options: { vaultMode?: 'linked_savings' | 'custodial'; autosave?: boolean; testSystem?: boolean } = {}): Promise<TestApp> {
+export async function makeTestApp(options: { vaultMode?: 'linked_savings' | 'custodial'; autosave?: boolean; testSystem?: boolean; noEmail?: boolean } = {}): Promise<TestApp> {
   const mover = new FakeMoneyMover({ testSystem: options.testSystem });
+  const email = new FakeEmail();
   const bank = new FakeBank();
   const push = new FakePush();
   const clock = { now: new Date('2026-12-21T12:00:00Z') };
@@ -95,6 +120,8 @@ export async function makeTestApp(options: { vaultMode?: 'linked_savings' | 'cus
       mover: options.autosave ? mover : null,
       push,
       webhookVerifier: { verify: async (_body, header) => header === 'valid' },
+      apple: fakeApple,
+      email: options.noEmail ? null : email,
       now: () => clock.now,
     },
     { logger: false },
@@ -107,6 +134,7 @@ export async function makeTestApp(options: { vaultMode?: 'linked_savings' | 'cus
     push,
     clock,
     mover,
+    email,
     async newUser() {
       const res = await app.inject({ method: 'POST', url: '/v1/users' });
       const { userId, token } = res.json();

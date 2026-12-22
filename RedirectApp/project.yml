@@ -56,6 +56,8 @@ targets:
         com.apple.developer.family-controls: true
         com.apple.security.application-groups:
           - group.com.jessemetz.redirect
+        com.apple.developer.applesignin:
+          - Default
     info:
       path: Redirect/Info.plist
       properties:

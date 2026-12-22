@@ -7,6 +7,7 @@ import {
   NoMoneyMovementProvider,
   UnconfiguredBankProvider,
 } from './services/mocks.js';
+import { AppleJwtVerifier, emailSenderFrom } from './services/auth.js';
 import { advanceSweeps, startDueSweeps } from './services/autosave.js';
 import { PlaidBankProvider, PlaidMoneyMover, PlaidWebhookVerifier, createPlaidClient } from './services/plaid.js';
 import type { BankDataProvider, WebhookVerifier } from './services/providers.js';
@@ -38,10 +39,13 @@ const { app, ctx } = await buildApp({
     error: (obj, msg) => console.error(msg, obj),
   }),
   webhookVerifier,
+  apple: new AppleJwtVerifier(config.APPLE_BUNDLE_ID),
+  email: emailSenderFrom(config),
   now: () => new Date(),
 });
 
 if (!plaidConfigured) app.log.warn('Plaid keys not set: bank linking is disabled.');
+if (!ctx.email) app.log.warn('RESEND_API_KEY / EMAIL_FROM not set: email sign-in is hidden (Sign in with Apple still works).');
 app.log.warn(
   `Vault mode: ${config.VAULT_MODE}. Automatic saving: ${ctx.mover ? 'Plaid Transfer' : 'off'}. Push notifications are mocked.`,
 );

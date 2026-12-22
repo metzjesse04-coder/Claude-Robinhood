@@ -32,6 +32,9 @@ function migrate(db: DB) {
   // One-time transfers ("Move it now") share the sweeps table.
   addColumn('sweeps', 'kind', "TEXT NOT NULL DEFAULT 'weekly'");
   addColumn('sweeps', 'consent', 'TEXT');
+  // Accounts: the app's streak and saves, so they come back on a new phone.
+  addColumn('users', 'progress', 'TEXT');
+  addColumn('users', 'progress_updated_at', 'TEXT');
 }
 
 const SCHEMA = `
@@ -109,6 +112,35 @@ CREATE TABLE IF NOT EXISTS sweeps (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_sweep_per_week ON sweeps(user_id, week);
 CREATE INDEX IF NOT EXISTS sweeps_status ON sweeps(status);
+
+-- Ways to sign in to an account: Sign in with Apple or an email address.
+CREATE TABLE IF NOT EXISTS identities (
+  id           TEXT PRIMARY KEY,
+  user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  provider     TEXT NOT NULL CHECK (provider IN ('apple', 'email')),
+  subject      TEXT NOT NULL,          -- Apple's stable user id, or the lower-cased email
+  email        TEXT,
+  created_at   TEXT NOT NULL,
+  UNIQUE (provider, subject)
+);
+CREATE INDEX IF NOT EXISTS identities_user ON identities(user_id);
+
+-- Extra API tokens: one per signed-in phone (the first phone uses users.token_hash).
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash   TEXT PRIMARY KEY,
+  user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at   TEXT NOT NULL
+);
+
+-- One-time sign-in codes sent by email.
+CREATE TABLE IF NOT EXISTS email_codes (
+  email          TEXT PRIMARY KEY,
+  code_hash      TEXT NOT NULL,
+  expires_at     TEXT NOT NULL,
+  attempts       INTEGER NOT NULL DEFAULT 0,
+  sent_count     INTEGER NOT NULL DEFAULT 0,  -- codes sent in the current hour
+  window_start   TEXT NOT NULL
+);
 
 -- Bank accounts on each linked connection. One of them can be the user's vault.
 CREATE TABLE IF NOT EXISTS accounts (
