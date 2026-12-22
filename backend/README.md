@@ -52,6 +52,14 @@ Each "Save it instead" during the week then waits as `pending`, and once a week
   during the Transfer application that this suits moving money between a user's
   own accounts.
 
+**One-time "Move it now"** (`POST /v1/transfers/move-now`). Without the weekly
+permission, a single save can still be moved right away: the user picks the
+checking account in the app and authorizes that one transfer (Face ID confirms).
+It is the same debit-then-credit as a sweep (`sweeps.kind = 'once'`), so it costs
+one transfer fee; `ONE_TIME_MIN_CENTS` (default $10) keeps small saves from losing
+a big share to fees. If Plaid declines it, the save still counts and waits for the
+weekly transfer or for the user to move it themselves.
+
 `TRANSFER_PROVIDER=plaid` switches it on (it needs Plaid keys; in production, Plaid
 must approve Transfer). With `none` the app falls back to "move it yourself".
 On Plaid's test system only, `POST /v1/autosave/run-now` runs the sweep at once
@@ -128,6 +136,7 @@ sending the same key again returns the original result and never moves money twi
 | `POST /v1/transfers/redirect` | "Save it instead": `{ amountCents, idempotencyKey }` ($1–$1,000). Pending until a deposit reaches the vault. |
 | `GET /v1/autosave` | Automatic saving: on/off, the checking account, next sweep time, amount queued and in transit, last sweep. |
 | `PUT /v1/autosave` | `{ enabled: true, fromAccountId, legalName, consentVersion }` or `{ enabled: false }`. |
+| `POST /v1/transfers/move-now` | "Save it instead" and move it now: `{ amountCents, fromAccountId, legalName?, consentVersion, idempotencyKey }`. Returns `on_its_way`, `completed` (test system) or `declined`. |
 | `POST /v1/autosave/run-now` | Test system only: runs this week's sweep immediately. |
 | `POST /v1/withdrawals` | Custodial mode only: requests a withdrawal, paid out after the hold. |
 | `POST /v1/withdrawals/:id/cancel` | Custodial mode only: cancels a withdrawal still on hold. |

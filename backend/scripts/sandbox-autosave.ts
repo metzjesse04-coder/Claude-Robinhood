@@ -2,6 +2,8 @@
  * End-to-end check of automatic saving (the weekly sweep) against Plaid's
  * Sandbox with Plaid Transfer, using the backend's real code. No real money.
  *
+ * Also tries a one-time "Move it now" transfer.
+ *
  * Run:  PLAID_CLIENT_ID=... PLAID_SECRET=... npm run sandbox-autosave
  */
 import { randomBytes } from 'node:crypto';
@@ -102,6 +104,18 @@ step('What the app shows');
 const v = await call('GET', '/v1/vault', headers);
 console.log('  redirected into the vault:', v.redirectedCents / 100, ' still waiting:', v.awaitingTransferCents / 100);
 console.log('  last sweep:', JSON.stringify(v.autosave.lastSweep));
+
+step('One-time "Move it now": $40 from checking, straight away');
+const once = await call('POST', '/v1/transfers/move-now', headers, {
+  amountCents: 4_000,
+  fromAccountId: checking.id,
+  consentVersion: '2026-12-21',
+  idempotencyKey: 'sandbox-once-1',
+});
+console.log('  status:', once.status, ' from:', once.fromAccount.name, '••' + once.fromAccount.mask);
+console.log('  (the test system clears it at once; real transfers take 1–3 business days)');
+const v2 = await call('GET', '/v1/vault', headers);
+console.log('  redirected into the vault now:', v2.redirectedCents / 100);
 
 step('Notifications that would have been sent');
 for (const p of pushes) console.log('  •', p);

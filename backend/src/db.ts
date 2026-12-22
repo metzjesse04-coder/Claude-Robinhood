@@ -29,6 +29,9 @@ function migrate(db: DB) {
   addColumn('users', 'autosave_from_account', 'TEXT');
   addColumn('users', 'autosave_consented_at', 'TEXT');
   addColumn('ledger_entries', 'sweep_id', 'TEXT');
+  // One-time transfers ("Move it now") share the sweeps table.
+  addColumn('sweeps', 'kind', "TEXT NOT NULL DEFAULT 'weekly'");
+  addColumn('sweeps', 'consent', 'TEXT');
 }
 
 const SCHEMA = `
@@ -88,7 +91,9 @@ CREATE INDEX IF NOT EXISTS ledger_user_status ON ledger_entries(user_id, status)
 CREATE TABLE IF NOT EXISTS sweeps (
   id                       TEXT PRIMARY KEY,
   user_id                  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  week                     TEXT NOT NULL,      -- the sweep time this belongs to (ISO)
+  week                     TEXT NOT NULL,      -- weekly: the sweep time (ISO); once: once:<key>
+  kind                     TEXT NOT NULL DEFAULT 'weekly',  -- weekly | once
+  consent                  TEXT,               -- once: the authorization the user agreed to
   amount_cents             INTEGER NOT NULL,
   from_account_id          TEXT NOT NULL,
   to_account_id            TEXT NOT NULL,

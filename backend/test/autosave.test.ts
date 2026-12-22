@@ -43,6 +43,84 @@ function goTo(iso: string) {
   t.clock.now = new Date(iso);
 }
 
+async function moveNow(headers: Record<string, string>, amountCents: number, extra: Record<string, unknown> = {}) {
+  return t.app.inject({
+    method: 'POST',
+    url: '/v1/transfers/move-now',
+    headers,
+    payload: {
+      amountCents,
+      fromAccountId: 'acc_checking',
+      legalName: 'Sam Test',
+      consentVersion: CONSENT,
+      idempotencyKey: `once-${Math.random()}`,
+      ...extra,
+    },
+  });
+}
+
+describe('move it now (one-time)', () => {
+  it('moves one save right away from the chosen checking account', async () => {
+    const { headers } = await setup();
+    const res = await moveNow(headers, 5_000);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      status: 'on_its_way',
+      amountCents: 5_000,
+      fromAccount: { id: 'acc_checking', mask: '0000' },
+      autosave: { inTransitCents: 5_000, queuedCents: 0, enabled: false, hasLegalName: true },
+    });
+    expect(t.mover.started).toEqual([expect.objectContaining({ leg: 'debit', accountId: 'acc_checking', amountCents: 5_000 })]);
+
+    t.mover.settle('debit');
+    await advanceSweeps(t.ctx);
+    t.mover.settle('credit');
+    expect((await advanceSweeps(t.ctx)).completed).toBe(1);
+    const v = (await t.app.inject({ method: 'GET', url: '/v1/vault', headers })).json();
+    expect(v.redirectedCents).toBe(5_000);
+    expect(t.push.sent.at(-1)?.body).toBe("$50 landed in your vault. That's money you kept.");
+  });
+
+  it('does not move money twice for the same tap', async () => {
+    const { headers } = await setup();
+    const key = { idempotencyKey: 'same-tap-123' };
+    await moveNow(headers, 5_000, key);
+    const again = await moveNow(headers, 5_000, key);
+    expect(again.json().status).toBe('on_its_way');
+    expect(t.mover.started).toHaveLength(1);
+  });
+
+  it('needs the minimum, a checking account, a name and current consent', async () => {
+    const { headers } = await setup();
+    expect((await moveNow(headers, 500)).statusCode).toBe(422);
+    expect((await moveNow(headers, 5_000, { fromAccountId: 'acc_savings' })).statusCode).toBe(422);
+    expect((await moveNow(headers, 5_000, { legalName: undefined })).statusCode).toBe(422);
+    expect((await moveNow(headers, 5_000, { consentVersion: 'old' })).statusCode).toBe(409);
+    expect(t.mover.started).toHaveLength(0);
+    // The name is remembered after the first time.
+    await moveNow(headers, 5_000);
+    expect((await moveNow(headers, 2_000, { legalName: undefined })).json().status).toBe('on_its_way');
+  });
+
+  it('when declined, the save still counts and joins the weekly transfer', async () => {
+    const { headers } = await setup();
+    await enable(headers);
+    t.mover.declineNext = 'there may not be enough in checking right now.';
+    const res = await moveNow(headers, 5_000);
+    expect(res.json()).toMatchObject({ status: 'declined', message: 'there may not be enough in checking right now.' });
+    expect((await autosave(headers)).queuedCents).toBe(5_000);
+    goTo('2026-12-25T15:05:00Z');
+    await startDueSweeps(t.ctx);
+    expect(t.mover.started.at(-1)).toMatchObject({ leg: 'debit', amountCents: 5_000 });
+  });
+
+  it('clears at once on the test system', async () => {
+    t = await makeTestApp({ autosave: true, testSystem: true });
+    const { headers } = await setup();
+    expect((await moveNow(headers, 5_000)).json()).toMatchObject({ status: 'completed', autosave: { inTransitCents: 0 } });
+  });
+});
+
 describe('sweep schedule', () => {
   it('finds the current and next Friday sweep', () => {
     expect(currentSweepTime(t.ctx).toISOString()).toBe('2026-12-18T15:00:00.000Z');

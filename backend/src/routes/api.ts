@@ -10,7 +10,13 @@ import {
   requestWithdrawal,
   toApi,
 } from '../services/ledger.js';
-import { autosaveSummary, disableAutosave, enableAutosave, runSweepNowForTesting } from '../services/autosave.js';
+import {
+  autosaveSummary,
+  disableAutosave,
+  enableAutosave,
+  moveNow,
+  runSweepNowForTesting,
+} from '../services/autosave.js';
 import type { AppContext } from '../services/providers.js';
 import { syncItem, type ItemRow } from '../services/sync.js';
 import { createUser, findUserByToken, getUser, settingsToApi } from '../services/users.js';
@@ -176,6 +182,23 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
       reply.code(created ? 201 : 200);
       const autosave = autosaveSummary(ctx, request.userId);
       return { ...toApi(entry), autosave: autosave.enabled ? autosave : null };
+    });
+
+    /**
+     * "Save it instead" + "Move it now": records the save and moves it right
+     * away from the chosen checking account to the vault (one transfer).
+     */
+    authed.post('/v1/transfers/move-now', async (request) => {
+      const body = z
+        .object({
+          amountCents: z.number().int().min(100).max(100_000),
+          fromAccountId: z.string().min(1),
+          legalName: z.string().trim().min(2).max(100).optional(),
+          consentVersion: z.string(),
+          idempotencyKey,
+        })
+        .parse(request.body);
+      return moveNow(ctx, request.userId, body);
     });
 
     authed.post('/v1/withdrawals', async (request, reply) => {

@@ -1,6 +1,5 @@
-import { newId } from '../crypto.js';
-import { decrypt } from '../crypto.js';
-import type { LedgerEntry } from './ledger.js';
+import { decrypt, newId } from '../crypto.js';
+import { deposit, type LedgerEntry } from './ledger.js';
 import type { AppContext } from './providers.js';
 import { getUser, type UserRow } from './users.js';
 import { getVaultAccount, type AccountRow } from './vault.js';
@@ -25,6 +24,8 @@ export interface SweepRow {
   id: string;
   user_id: string;
   week: string;
+  kind: 'weekly' | 'once';
+  consent: string | null;
   amount_cents: number;
   from_account_id: string;
   to_account_id: string;
@@ -105,15 +106,19 @@ export function autosaveSummary(ctx: AppContext, userId: string) {
   const enabled = Boolean(user.autosave_consented_at && from && autosaveAvailable(ctx));
   const inFlight = ctx.db
     .prepare(
-      `SELECT * FROM sweeps WHERE user_id = ? AND status IN ('debit_pending', 'credit_pending', 'needs_attention')
-       ORDER BY created_at DESC LIMIT 1`,
+      `SELECT COALESCE(SUM(amount_cents), 0) AS total FROM sweeps
+       WHERE user_id = ? AND status IN ('debit_pending', 'credit_pending', 'needs_attention')`,
     )
-    .get(userId) as SweepRow | undefined;
+    .get(userId) as { total: number };
   const last = ctx.db
     .prepare(`SELECT * FROM sweeps WHERE user_id = ? ORDER BY created_at DESC LIMIT 1`)
     .get(userId) as SweepRow | undefined;
   return {
     available: autosaveAvailable(ctx),
+    /** One-time "Move it now" transfers need at least this much. */
+    oneTimeMinCents: ctx.config.ONE_TIME_MIN_CENTS,
+    /** Whether we already have the account holder's name (banks need it). */
+    hasLegalName: Boolean(user.legal_name),
     /** Test systems only: the app may offer "Run this week's transfer now". */
     canRunNow: Boolean(ctx.mover?.simulateClear),
     enabled,
@@ -123,9 +128,9 @@ export function autosaveSummary(ctx: AppContext, userId: string) {
     /** Saved this week; moves at nextSweepAt. */
     queuedCents: unsweptCents(ctx, userId),
     /** Already on its way to the vault. */
-    inTransitCents: inFlight ? inFlight.amount_cents : 0,
+    inTransitCents: inFlight.total,
     lastSweep: last
-      ? { amountCents: last.amount_cents, status: last.status, note: last.note, date: last.created_at }
+      ? { amountCents: last.amount_cents, status: last.status, note: last.note, date: last.created_at, kind: last.kind }
       : null,
   };
 }
@@ -198,7 +203,6 @@ export async function startDueSweeps(ctx: AppContext) {
 }
 
 async function startSweep(ctx: AppContext, user: UserRow, week: string): Promise<boolean> {
-  const mover = ctx.mover!;
   const vault = getVaultAccount(ctx, user.id);
   const from = getAccount(ctx, user.id, user.autosave_from_account!);
   if (!vault || !from) return false;
@@ -219,43 +223,136 @@ async function startSweep(ctx: AppContext, user: UserRow, week: string): Promise
   }
   if (amount <= 0) return false;
 
+  const result = await startTransfer(ctx, user, { week, kind: 'weekly', from, vault, entries: included });
+  if (result.declined) {
+    await notify(
+      ctx,
+      user,
+      `We skipped this week's ${dollars(amount)} transfer: ${result.declined} Your saves are still counted and we'll try again next week.`,
+    );
+  }
+  return result.started;
+}
+
+/**
+ * Claims the entries, then starts the debit from checking. If the debit is
+ * declined (e.g. not enough in checking), nothing moved and the entries go
+ * back in the queue.
+ */
+async function startTransfer(
+  ctx: AppContext,
+  user: UserRow,
+  t: { week: string; kind: 'weekly' | 'once'; from: AccountRow; vault: AccountRow; entries: LedgerEntry[]; consent?: string },
+): Promise<{ started: boolean; sweepId: string; declined?: string }> {
+  const amount = t.entries.reduce((sum, e) => sum + e.amount_cents, 0);
   const now = ctx.now().toISOString();
   const sweepId = newId('swp');
   // Claim the week and the entries first, so a crash can't start two debits.
   ctx.db.transaction(() => {
     ctx.db
       .prepare(
-        `INSERT INTO sweeps (id, user_id, week, amount_cents, from_account_id, to_account_id, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'debit_pending', ?, ?)`,
+        `INSERT INTO sweeps (id, user_id, week, kind, consent, amount_cents, from_account_id, to_account_id, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'debit_pending', ?, ?)`,
       )
-      .run(sweepId, user.id, week, amount, from.id, vault.id, now, now);
+      .run(sweepId, user.id, t.week, t.kind, t.consent ?? null, amount, t.from.id, t.vault.id, now, now);
     const assign = ctx.db.prepare('UPDATE ledger_entries SET sweep_id = ? WHERE id = ?');
-    for (const e of included) assign.run(sweepId, e.id);
+    for (const e of t.entries) assign.run(sweepId, e.id);
   })();
 
   try {
-    const { id, declined } = await mover.startDebit({
-      accessToken: accessTokenFor(ctx, from),
-      accountId: from.id,
+    const { id, declined } = await ctx.mover!.startDebit({
+      accessToken: accessTokenFor(ctx, t.from),
+      accountId: t.from.id,
       amountCents: amount,
       legalName: user.legal_name ?? '',
       idempotencyKey: `${sweepId}:debit`,
     });
     if (declined) {
-      // e.g. not enough in checking. Nothing moved; try again next week.
       releaseSweep(ctx, sweepId, 'skipped', declined);
-      await notify(
-        ctx,
-        user,
-        `We skipped this week's ${dollars(amount)} transfer: ${declined} Your saves are still counted and we'll try again next week.`,
-      );
-      return false;
+      return { started: false, sweepId, declined };
     }
     ctx.db.prepare('UPDATE sweeps SET debit_id = ?, updated_at = ? WHERE id = ?').run(id, now, sweepId);
-    return true;
+    return { started: true, sweepId };
   } catch (err) {
     releaseSweep(ctx, sweepId, 'failed', 'Could not start the transfer.');
     throw err;
+  }
+}
+
+/**
+ * "Move it now": one save, moved right away from the checking account the
+ * user picked, with their authorization for this one transfer. Costs one
+ * transfer fee, so it has a minimum (ONE_TIME_MIN_CENTS).
+ */
+export async function moveNow(
+  ctx: AppContext,
+  userId: string,
+  input: { amountCents: number; fromAccountId: string; legalName?: string; consentVersion: string; idempotencyKey: string },
+) {
+  if (!autosaveAvailable(ctx)) throw new AutosaveError('Moving money for you isn’t available yet.', 503);
+  if (input.consentVersion !== AUTOSAVE_CONSENT_VERSION) {
+    throw new AutosaveError('Please update the app and agree to the latest terms.', 409);
+  }
+  if (input.amountCents < ctx.config.ONE_TIME_MIN_CENTS) {
+    throw new AutosaveError(`One-time transfers start at ${dollars(ctx.config.ONE_TIME_MIN_CENTS)}.`, 422);
+  }
+  const from = getAccount(ctx, userId, input.fromAccountId);
+  if (!from || from.type !== 'depository' || from.subtype !== 'checking') {
+    throw new AutosaveError('Pick a checking account to move it from.', 422);
+  }
+  const vault = getVaultAccount(ctx, userId);
+  if (!vault) throw new AutosaveError('Choose your vault account first.', 409);
+  if (vault.id === from.id) throw new AutosaveError('Your vault and the account you move from must be different.', 422);
+  if (input.legalName?.trim()) {
+    ctx.db.prepare('UPDATE users SET legal_name = ? WHERE id = ?').run(input.legalName.trim(), userId);
+  }
+  const user = getUser(ctx, userId);
+  if (!user.legal_name) throw new AutosaveError('Banks need the account holder’s name for transfers.', 422);
+
+  const { entry, created } = await deposit(ctx, {
+    userId,
+    kind: 'redirect',
+    amountCents: input.amountCents,
+    idempotencyKey: `redirect:${input.idempotencyKey}`,
+  });
+  const week = `once:${input.idempotencyKey}`;
+  const existing = ctx.db.prepare('SELECT * FROM sweeps WHERE user_id = ? AND week = ?').get(userId, week) as
+    | SweepRow
+    | undefined;
+  let declined: string | undefined;
+  if (!existing && created && entry.status === 'pending') {
+    const consent = `${ctx.now().toISOString()} v${AUTOSAVE_CONSENT_VERSION} once ${dollars(input.amountCents)} from ${from.id}`;
+    const result = await startTransfer(ctx, user, { week, kind: 'once', from, vault, entries: [entry], consent });
+    declined = result.declined;
+    // Test system only: let it clear straight away so the flow can be seen on a phone.
+    if (result.started && ctx.mover?.simulateClear) await clearForTesting(ctx, result.sweepId);
+  }
+  const sweep = ctx.db.prepare('SELECT * FROM sweeps WHERE user_id = ? AND week = ?').get(userId, week) as
+    | SweepRow
+    | undefined;
+  return {
+    amountCents: input.amountCents,
+    fromAccount: { id: from.id, name: from.name, mask: from.mask },
+    /** on_its_way | completed | declined (then the save waits: weekly sweep or move it yourself) */
+    status: !sweep || sweep.status === 'skipped' || sweep.status === 'failed'
+      ? 'declined'
+      : sweep.status === 'completed'
+        ? 'completed'
+        : 'on_its_way',
+    message: declined ?? sweep?.note ?? null,
+    autosave: autosaveSummary(ctx, userId),
+  };
+}
+
+/** Test systems only: clears each leg of a transfer at once. */
+async function clearForTesting(ctx: AppContext, sweepId: string) {
+  const mover = ctx.mover!;
+  for (let i = 0; i < 3; i++) {
+    const sweep = ctx.db.prepare('SELECT * FROM sweeps WHERE id = ?').get(sweepId) as SweepRow;
+    if (sweep.status === 'debit_pending' && sweep.debit_id) await mover.simulateClear!(sweep.debit_id, 'debit');
+    else if (sweep.status === 'credit_pending' && sweep.credit_id) await mover.simulateClear!(sweep.credit_id, 'credit');
+    else break;
+    await advanceSweep(ctx, ctx.db.prepare('SELECT * FROM sweeps WHERE id = ?').get(sweepId) as SweepRow);
   }
 }
 
@@ -272,13 +369,8 @@ export async function runSweepNowForTesting(ctx: AppContext, userId: string) {
   }
   const week = `test-${ctx.now().toISOString()}`;
   if (!(await startSweep(ctx, user, week))) return autosaveSummary(ctx, userId);
-  for (let i = 0; i < 3; i++) {
-    const sweep = ctx.db.prepare('SELECT * FROM sweeps WHERE user_id = ? AND week = ?').get(userId, week) as SweepRow;
-    if (sweep.status === 'debit_pending' && sweep.debit_id) await mover.simulateClear(sweep.debit_id, 'debit');
-    else if (sweep.status === 'credit_pending' && sweep.credit_id) await mover.simulateClear(sweep.credit_id, 'credit');
-    else break;
-    await advanceSweep(ctx, ctx.db.prepare('SELECT * FROM sweeps WHERE id = ?').get(sweep.id) as SweepRow);
-  }
+  const sweep = ctx.db.prepare('SELECT id FROM sweeps WHERE user_id = ? AND week = ?').get(userId, week) as { id: string };
+  await clearForTesting(ctx, sweep.id);
   return autosaveSummary(ctx, userId);
 }
 
@@ -325,7 +417,9 @@ async function advanceSweep(ctx: AppContext, sweep: SweepRow): Promise<boolean> 
       await notify(
         ctx,
         user,
-        `Your bank didn't send this week's ${dollars(sweep.amount_cents)}. Your saves are still counted and we'll try again next week.`,
+        sweep.kind === 'once'
+          ? `Your bank didn't send the ${dollars(sweep.amount_cents)}. It's still counted as saved; you can move it yourself${user.autosave_consented_at ? ', or it goes with this week’s transfer' : ''}.`
+          : `Your bank didn't send this week's ${dollars(sweep.amount_cents)}. Your saves are still counted and we'll try again next week.`,
       );
       return false;
     }
@@ -356,7 +450,13 @@ async function advanceSweep(ctx: AppContext, sweep: SweepRow): Promise<boolean> 
       .prepare(`UPDATE ledger_entries SET status = 'completed', external_id = ? WHERE sweep_id = ? AND status = 'pending'`)
       .run(sweep.id, sweep.id);
   })();
-  await notify(ctx, user, `${dollars(sweep.amount_cents)} landed in your vault this week. That's money you kept.`);
+  await notify(
+    ctx,
+    user,
+    sweep.kind === 'once'
+      ? `${dollars(sweep.amount_cents)} landed in your vault. That's money you kept.`
+      : `${dollars(sweep.amount_cents)} landed in your vault this week. That's money you kept.`,
+  );
   return true;
 }
 
