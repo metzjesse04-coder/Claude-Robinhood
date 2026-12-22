@@ -57,7 +57,7 @@ def token() -> str:
 
 def ensure_sign_in_with_apple(bundle_resource_id: str) -> None:
     """Turns on Sign In with Apple for the App ID if it isn't already (needs an Admin key)."""
-    caps = api("GET", f"/bundleIds/{bundle_resource_id}/bundleIdCapabilities?limit=200")["data"]
+    caps = api("GET", f"/bundleIds/{bundle_resource_id}/bundleIdCapabilities")["data"]
     if any(c["attributes"].get("capabilityType") == "APPLE_ID_AUTH" for c in caps):
         print("Sign In with Apple: already on")
         return
