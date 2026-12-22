@@ -37,3 +37,21 @@ final class AutosaveTests: XCTestCase {
         XCTAssertEqual(VaultModel.autosaveConsentVersion, "2026-12-21")
     }
 }
+
+final class MoveNowTests: XCTestCase {
+    func testDecodesMoveNowResult() throws {
+        let json = """
+        {"amountCents":5000,"fromAccount":{"id":"acc_checking","name":"Plaid Checking","mask":"0000"},
+         "status":"declined","message":"there may not be enough in checking right now.",
+         "autosave":{"available":true,"canRunNow":false,"oneTimeMinCents":1000,"hasLegalName":true,"enabled":false,
+           "consentVersion":"2026-12-21","fromAccount":null,"nextSweepAt":"2026-12-25T15:00:00.000Z",
+           "queuedCents":5000,"inTransitCents":0,"lastSweep":{"amountCents":5000,"status":"skipped",
+           "note":"there may not be enough in checking right now.","date":"2026-12-22T01:00:00.000Z","kind":"once"}}}
+        """
+        let result = try JSONDecoder().decode(MoveNowResult.self, from: Data(json.utf8))
+        XCTAssertEqual(result.status, "declined")
+        XCTAssertEqual(result.fromAccount.label, "Plaid Checking ••0000")
+        XCTAssertEqual(result.autosave.oneTimeMinCents, 1000)
+        XCTAssertEqual(result.autosave.lastSweep?.kind, "once")
+    }
+}

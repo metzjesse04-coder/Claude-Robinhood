@@ -127,6 +127,27 @@ final class VaultModel: ObservableObject {
         }
     }
 
+    /// Whether "Move it now" can be offered: a vault, transfers set up, weekly saving off.
+    var canMoveNow: Bool { vault?.account != nil && autosave?.available == true && !autosaveOn }
+    var oneTimeMinCents: Int { autosave?.oneTimeMinCents ?? 1_000 }
+    var needsLegalName: Bool { autosave?.hasLegalName != true }
+
+    /// Saves and moves the money now from the chosen checking account. Nil if it
+    /// couldn't reach the server (the caller falls back to "move it yourself").
+    func moveNow(cents: Int, from account: BankAccount, legalName: String?) async -> MoveNowResult? {
+        errorMessage = nil
+        do {
+            let result = try await api.moveNow(cents: cents, fromAccountId: account.id, legalName: legalName,
+                                               consentVersion: Self.autosaveConsentVersion,
+                                               idempotencyKey: UUID().uuidString)
+            if let fresh = try? await api.sync() { vault = fresh }
+            return result
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
     /// Test system only: runs this week's transfer now.
     func runSweepNow() async {
         isBusy = true

@@ -41,12 +41,17 @@ struct Autosave: Codable, Equatable {
         let status: String
         let note: String?
         let date: String
+        let kind: String?
     }
 
     /// The server can move money (a payments provider is set up).
     let available: Bool
     /// Test system only: "Run this week's transfer now" is allowed.
     let canRunNow: Bool?
+    /// Smallest one-time "Move it now" transfer.
+    let oneTimeMinCents: Int?
+    /// The server already has the account holder's name.
+    let hasLegalName: Bool?
     let enabled: Bool
     let consentVersion: String
     let fromAccount: Account?
@@ -68,6 +73,16 @@ struct Autosave: Codable, Equatable {
         guard let date = nextSweepDate else { return "this Friday" }
         return date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
     }
+}
+
+/// The result of "Move it now".
+struct MoveNowResult: Codable, Equatable {
+    let amountCents: Int
+    let fromAccount: Autosave.Account
+    /// on_its_way, completed (test system) or declined.
+    let status: String
+    let message: String?
+    let autosave: Autosave
 }
 
 struct BankAccount: Codable, Identifiable, Equatable {
@@ -151,6 +166,17 @@ actor RedirectAPI {
 
     func disableAutosave() async throws -> Autosave {
         try await send("PUT", "/v1/autosave", body: ["enabled": false])
+    }
+
+    /// Records a save and moves it right away from checking to the vault (one transfer).
+    func moveNow(cents: Int, fromAccountId: String, legalName: String?, consentVersion: String,
+                 idempotencyKey: String) async throws -> MoveNowResult {
+        var body: [String: Any] = [
+            "amountCents": cents, "fromAccountId": fromAccountId,
+            "consentVersion": consentVersion, "idempotencyKey": idempotencyKey,
+        ]
+        if let legalName, !legalName.isEmpty { body["legalName"] = legalName }
+        return try await send("POST", "/v1/transfers/move-now", body: body)
     }
 
     /// Test system only: runs this week's transfer now.
