@@ -1,6 +1,8 @@
 import FamilyControls
+import UIKit
 import ManagedSettings
 import Foundation
+import UserNotifications
 
 /// Wraps Apple's Screen Time APIs: permission, the user's chosen apps, and shields.
 @MainActor
@@ -9,6 +11,9 @@ final class ScreenTimeManager: ObservableObject {
     @Published var selection = FamilyActivitySelection()
     @Published private(set) var isAuthorized = false
     @Published var lastError: String?
+    /// Whether Redirect may show notifications. The shield's "Save it in Redirect"
+    /// button reaches the app through one, so without it that button does nothing.
+    @Published private(set) var alertsAllowed = true
     /// Blocks the common betting websites by name, in Safari and in-app browsers.
     /// Off until the user turns it on; picked apps are handled separately.
     @Published var strictMode: Bool {
@@ -49,6 +54,23 @@ final class ScreenTimeManager: ObservableObject {
 
     func refreshStatus() {
         isAuthorized = AuthorizationCenter.shared.authorizationStatus == .approved
+        Task {
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            alertsAllowed = settings.authorizationStatus == .authorized
+                || settings.authorizationStatus == .provisional
+                || settings.authorizationStatus == .ephemeral
+        }
+    }
+
+    /// Asks for notifications, or opens Settings if the user said no before.
+    func fixAlerts() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        if settings.authorizationStatus == .notDetermined {
+            await RedirectNotifications.requestPermission()
+        } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+            await UIApplication.shared.open(url)
+        }
+        refreshStatus()
     }
 
     /// Asks the user to allow Screen Time access for themselves (iOS 16+).

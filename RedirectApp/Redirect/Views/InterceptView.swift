@@ -1,5 +1,6 @@
 import SwiftUI
 import LocalAuthentication
+import UIKit
 
 /// The full intercept, opened from the shield's "Save it in Redirect" notification.
 struct InterceptView: View {
@@ -8,6 +9,10 @@ struct InterceptView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var amount = 50
+    /// "Other": the amount typed in, in whole dollars.
+    @State private var isCustom = false
+    @State private var customText = ""
+    @FocusState private var customFocused: Bool
     @State private var isSending = false
     @State private var savedAmount: Int?
     @State private var showCooldown = false
@@ -44,7 +49,9 @@ struct InterceptView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Don’t bet. Put it in Redirect instead.").font(Theme.display(32))
-                Text("You’ve gone \(model.streakDays) days without betting. Turn this urge into savings instead.")
+                Text(model.streakDays == 0
+                     ? "This urge will pass. Turn it into savings instead."
+                     : "You’ve gone \(model.streakDays) day\(model.streakDays == 1 ? "" : "s") without betting. Turn this urge into savings instead.")
                     .foregroundStyle(Theme.mutedOnDark)
             }
 
@@ -52,9 +59,14 @@ struct InterceptView: View {
                 Text("I was about to bet").font(.footnote.weight(.semibold)).foregroundStyle(Theme.mutedOnDark)
                 HStack(spacing: 8) {
                     ForEach(amounts, id: \.self) { value in
-                        let selected = value == amount
-                        Button("$\(value)") { amount = value }
+                        let selected = !isCustom && value == amount
+                        Button("$\(value)") {
+                            isCustom = false
+                            customFocused = false
+                            amount = value
+                        }
                             .font(.headline)
+                            .lineLimit(1).minimumScaleFactor(0.7)
                             .frame(maxWidth: .infinity, minHeight: 48)
                             .background(selected ? Theme.mint : Theme.inkRaised,
                                         in: RoundedRectangle(cornerRadius: 12))
@@ -63,6 +75,36 @@ struct InterceptView: View {
                                 .stroke(selected ? Theme.mint : Theme.inkBorder))
                             .accessibilityAddTraits(selected ? .isSelected : [])
                     }
+                    Button("Other") {
+                        isCustom = true
+                        amount = Int(customText) ?? 0
+                        customFocused = true
+                    }
+                    .font(.headline)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(isCustom ? Theme.mint : Theme.inkRaised, in: RoundedRectangle(cornerRadius: 12))
+                    .foregroundStyle(isCustom ? Theme.ink : .white)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(isCustom ? Theme.mint : Theme.inkBorder))
+                    .accessibilityAddTraits(isCustom ? .isSelected : [])
+                }
+                if isCustom {
+                    HStack(spacing: 4) {
+                        Text("$").font(Theme.display(28)).foregroundStyle(Theme.mutedOnDark)
+                        TextField("", text: $customText, prompt: Text("Amount").foregroundColor(Theme.mutedOnDark))
+                            .font(Theme.display(28))
+                            .keyboardType(.numberPad)
+                            .focused($customFocused)
+                            .onChange(of: customText) { text in
+                                let digits = String(text.filter(\.isNumber).prefix(4))
+                                if digits != text { customText = digits }
+                                amount = min(Int(digits) ?? 0, 1_000)
+                            }
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Theme.inkRaised, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.mint))
+                    Text("Up to $1,000 at a time.").font(.caption).foregroundStyle(Theme.mutedOnDark)
                 }
             }
 
@@ -89,7 +131,7 @@ struct InterceptView: View {
                     }
                 }
                 .buttonStyle(PrimaryButtonStyle(background: Theme.mint, foreground: Theme.ink))
-                .disabled(isSending || !readyToSend)
+                .disabled(isSending || !readyToSend || amount < 1)
                 .opacity(readyToSend || isSending ? 1 : 0.5)
 
                 if let errorMessage {
@@ -126,6 +168,7 @@ struct InterceptView: View {
         .padding(24)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Theme.ink.ignoresSafeArea())
         .foregroundStyle(.white)
         .sheet(isPresented: $showAutosaveSetup) {
@@ -152,7 +195,8 @@ struct InterceptView: View {
     }
 
     private var mainButtonTitle: String {
-        if vault.vaultAccount == nil { return "Send $\(amount) to my emergency fund" }
+        if amount < 1 { return "Enter an amount" }
+        if vault.vaultAccount == nil { return "I'm keeping this $\(amount)" }
         return movingNow ? "Move $\(amount) to my vault now" : "Save $\(amount) in my vault"
     }
 
@@ -313,11 +357,30 @@ struct InterceptView: View {
                 }
                 .card()
             } else {
-                HStack {
-                    stat("Emergency fund", Money.format(cents: model.balanceCents))
-                    stat("Urges redirected", "\(model.redirects)")
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        stat("Kept from betting", Money.format(cents: model.balanceCents))
+                        stat("Urges redirected", "\(model.redirects)")
+                    }
+                    if vault.isAvailable {
+                        Divider()
+                        Text("Want it to be real savings? Link a savings account and Redirect can move this money there for you.")
+                            .font(.footnote).foregroundStyle(Theme.muted)
+                        Button {
+                            showAutosaveSetup = true
+                        } label: {
+                            Label("Set up my vault", systemImage: "building.columns")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                    }
                 }
                 .card()
+            }
+
+            if vault.vaultAccount != nil, model.redirects > 1 {
+                Text("That's \(model.redirects) urges turned into \(Money.format(cents: model.balanceCents)) kept.")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.accentDeep)
             }
 
             Spacer()
@@ -374,22 +437,24 @@ struct InterceptView: View {
 
     private func send() async {
         errorMessage = nil
-        guard await confirmWithDeviceOwner() else { return }
+        guard amount >= 1 else { return }
+        customFocused = false
+        // Face ID only when money actually moves; recording a save needs no extra step.
+        if movingNow {
+            guard await confirmWithDeviceOwner() else { return }
+        }
         isSending = true
         defer { isSending = false }
-        do {
-            try await model.redirect(cents: amount * 100)
-            if movingNow, let from = fromAccount {
-                fromAccountID = from.id
-                let name = legalName.trimmingCharacters(in: .whitespaces)
-                moveResult = await vault.moveNow(cents: amount * 100, from: from, legalName: name.isEmpty ? nil : name)
-            } else {
-                await vault.recordRedirect(cents: amount * 100)
-            }
-            savedAmount = amount
-        } catch {
-            errorMessage = error.localizedDescription
+        model.redirect(cents: amount * 100)
+        if movingNow, let from = fromAccount {
+            fromAccountID = from.id
+            let name = legalName.trimmingCharacters(in: .whitespaces)
+            moveResult = await vault.moveNow(cents: amount * 100, from: from, legalName: name.isEmpty ? nil : name)
+        } else {
+            await vault.recordRedirect(cents: amount * 100)
         }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { savedAmount = amount }
     }
 
     /// Face ID / Touch ID / passcode before money moves.
@@ -401,7 +466,7 @@ struct InterceptView: View {
         }
         return (try? await context.evaluatePolicy(
             .deviceOwnerAuthentication,
-            localizedReason: movingNow ? "Confirm moving $\(amount) to your vault" : "Confirm the transfer to your emergency fund"
+            localizedReason: "Confirm moving $\(amount) to your vault"
         )) ?? false
     }
 }

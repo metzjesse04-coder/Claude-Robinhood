@@ -9,10 +9,29 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Redirect").font(.title2.bold())
-                Spacer()
-                Text("Step \(step) of 3").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    if step > 1 {
+                        Button {
+                            withAnimation { step -= 1 }
+                        } label: {
+                            Image(systemName: "chevron.left").font(.headline)
+                        }
+                        .accessibilityLabel("Back")
+                    }
+                    Text("Redirect").font(.title2.bold())
+                    Spacer()
+                    Text("Step \(step) of 3").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+                }
+                HStack(spacing: 6) {
+                    ForEach(1...3, id: \.self) { i in
+                        Capsule()
+                            .fill(i <= step ? Theme.accent : Theme.border)
+                            .frame(height: 4)
+                    }
+                }
+                .animation(.easeInOut(duration: 0.25), value: step)
+                .accessibilityHidden(true)
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)

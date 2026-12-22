@@ -29,6 +29,7 @@ final class SharedStore {
         static let strictMode = "strictMode"
         static let blockDownloads = "blockDownloads"
         static let deposits = "deposits"
+        static let bestStreakDays = "bestStreakDays"
     }
 
     var hasOnboarded: Bool {
@@ -55,6 +56,26 @@ final class SharedStore {
     var streakDays: Int {
         guard let start = streakStart else { return 0 }
         return max(0, Calendar.current.dateComponents([.day], from: start, to: Date()).day ?? 0)
+    }
+
+    /// The longest streak so far, including the current one.
+    var bestStreakDays: Int {
+        get { max(defaults.integer(forKey: Key.bestStreakDays), streakDays) }
+        set { defaults.set(newValue, forKey: Key.bestStreakDays) }
+    }
+
+    /// Forgets everything stored on this phone (used by "Delete my data").
+    func resetAll() {
+        for key in [Key.hasOnboarded, Key.balanceCents, Key.redirects, Key.streakStart, Key.pendingIntercept,
+                    Key.selection, Key.strictMode, Key.blockDownloads, Key.deposits, Key.bestStreakDays] {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
+    /// After a slip: keep the best streak, start a new one today. Savings are untouched.
+    func restartStreak() {
+        bestStreakDays = max(bestStreakDays, streakDays)
+        streakStart = Date()
     }
 
     /// Set by the shield when the user taps "Save it in Redirect"; the app reads it

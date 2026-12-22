@@ -160,6 +160,22 @@ final class VaultModel: ObservableObject {
         }
     }
 
+    /// Deletes the server account and bank connections. False if that failed.
+    func deleteAccount() async -> Bool {
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            try await api.deleteAccount()
+            vault = nil
+            accounts = []
+            errorMessage = nil
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
     /// Must match AUTOSAVE_CONSENT_VERSION on the server; bump both when the wording changes.
     static let autosaveConsentVersion = "2026-12-21"
 

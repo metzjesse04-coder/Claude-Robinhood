@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Colors and type from the design prototype.
 enum Theme {
@@ -17,9 +18,11 @@ enum Theme {
     static let border = Color(hex: 0xE1E6E2)
     static let warningText = Color(hex: 0xF2C894)
 
-    /// Big numbers. Swap for a bundled display font (e.g. Space Grotesk) if wanted.
+    /// Big numbers and headlines. Grows with the user's text size setting
+    /// (capped so a 40-point balance can't overflow the card).
     static func display(_ size: CGFloat) -> Font {
-        .system(size: size, weight: .bold, design: .rounded)
+        let scaled = min(UIFontMetrics(forTextStyle: .largeTitle).scaledValue(for: size), size * 1.5)
+        return .system(size: scaled, weight: .bold, design: .rounded)
     }
 }
 

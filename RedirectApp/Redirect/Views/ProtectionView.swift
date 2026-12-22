@@ -34,6 +34,10 @@ struct ProtectionView: View {
                     .card()
                 }
 
+                if screenTime.isAuthorized && !screenTime.alertsAllowed {
+                    AlertsOffCard()
+                }
+
                 section("On this phone")
                 VStack(alignment: .leading, spacing: 12) {
                     Button {

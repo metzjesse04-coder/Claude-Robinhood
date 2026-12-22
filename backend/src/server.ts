@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { LedgerError } from './services/ledger.js';
 import type { AppContext } from './services/providers.js';
 import { apiRoutes } from './routes/api.js';
+import { privacyRoutes } from './routes/privacy.js';
 import { webhookRoutes } from './routes/webhooks.js';
 
 declare module 'fastify' {
@@ -57,5 +58,6 @@ export async function buildApp(
 
   await app.register(async (scope) => apiRoutes(scope, ctx));
   await app.register(async (scope) => webhookRoutes(scope, ctx));
+  await app.register(async (scope) => privacyRoutes(scope, ctx));
   return { app, ctx };
 }

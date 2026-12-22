@@ -29,9 +29,12 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
 
     private func makeConfiguration() -> ShieldConfiguration {
         let days = SharedStore.shared.streakDays
-        let streakLine = days == 1
-            ? "You've gone 1 day without betting. Keep it going."
-            : "You've gone \(days) days without betting. Keep it going."
+        let streakLine: String
+        switch days {
+        case 0: streakLine = "This urge will pass. You don't have to act on it."
+        case 1: streakLine = "You've gone 1 day without betting. Keep it going."
+        default: streakLine = "You've gone \(days) days without betting. Keep it going."
+        }
 
         let ink = UIColor(red: 0.078, green: 0.125, blue: 0.102, alpha: 1)   // #14201A
         let mint = UIColor(red: 0.498, green: 0.827, blue: 0.714, alpha: 1)  // #7FD3B6

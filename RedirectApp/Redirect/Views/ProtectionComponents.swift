@@ -112,3 +112,26 @@ struct StrictModeToggle: View {
         }
     }
 }
+
+/// Shown when notifications are off: the shield's "Save it in Redirect" button
+/// opens the app through a notification, so without them it can't reach you.
+struct AlertsOffCard: View {
+    @EnvironmentObject private var screenTime: ScreenTimeManager
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Notifications are off", systemImage: "bell.slash.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color(red: 0.70, green: 0.33, blue: 0.04))
+            Text("When you tap \"Save it in Redirect\" on a blocked app, Redirect opens through a notification. Without them, that button can't reach you.")
+                .font(.footnote)
+            Button("Turn on notifications") {
+                Task { await screenTime.fixAlerts() }
+            }
+            .buttonStyle(SecondaryButtonStyle())
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+    }
+}

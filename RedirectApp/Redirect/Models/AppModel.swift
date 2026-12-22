@@ -37,13 +37,17 @@ final class AppModel: ObservableObject {
 
     @Published var showIntercept = false
 
-    private let store: SharedStore
-    private let savings: SavingsService
+    /// Days since the last bet (or since setup), and the longest run so far.
+    @Published private(set) var streakDays: Int
+    @Published private(set) var bestStreakDays: Int
 
-    init(store: SharedStore = .shared, savings: SavingsService = MockSavingsService()) {
+    private let store: SharedStore
+
+    init(store: SharedStore = .shared) {
         self.store = store
-        self.savings = savings
         self.hasOnboarded = store.hasOnboarded
+        self.streakDays = store.streakDays
+        self.bestStreakDays = store.bestStreakDays
         self.balanceCents = store.balanceCents
         self.redirects = store.redirects
         // Balances saved before deposits were tracked count as one deposit.
@@ -56,7 +60,6 @@ final class AppModel: ObservableObject {
 
     // MARK: Derived values
 
-    var streakDays: Int { store.streakDays }
     /// The linked vault's real balance, when there is one (set by RootView).
     @Published var vaultBalanceCents: Int?
 
@@ -99,16 +102,45 @@ final class AppModel: ObservableObject {
         Projection.futureValue(ofOneTime: dollars, annualRatePercent: ratePercent, years: yearsInt)
     }
 
+    /// The most recent saves, newest first.
+    var recentDeposits: [Deposit] { Array(deposits.suffix(5).reversed()) }
+
     // MARK: Actions
 
     func completeOnboarding() {
         if store.streakStart == nil { store.streakStart = Date() }
         hasOnboarded = true
+        refreshStreak()
     }
 
-    /// Moves money into the emergency fund (mocked until a bank partner is wired up).
-    func redirect(cents: Int) async throws {
-        try await savings.transferToSavings(cents: cents)
+    /// Re-reads the streak (the day may have changed since the app was opened).
+    func refreshStreak() {
+        streakDays = store.streakDays
+        bestStreakDays = store.bestStreakDays
+    }
+
+    /// After a slip: a new streak starts today. Savings and the best streak are kept.
+    func restartStreak() {
+        store.restartStreak()
+        refreshStreak()
+    }
+
+    /// Forgets everything on this phone and goes back to the welcome screen.
+    func resetAll() {
+        store.resetAll()
+        balanceCents = 0
+        redirects = 0
+        deposits = []
+        betEstimateWeekly = nil
+        vaultBalanceCents = nil
+        refreshStreak()
+        hasOnboarded = false
+    }
+
+    /// Records a save. With a linked vault, VaultModel tells the server too;
+    /// without one this is a personal tally of money kept from betting.
+    func redirect(cents: Int) {
+        guard cents > 0 else { return }
         balanceCents += cents
         redirects += 1
         deposits.append(Deposit(date: Date(), cents: cents))

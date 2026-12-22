@@ -25,6 +25,7 @@ struct RootView: View {
         .onChange(of: scenePhase) { phase in
             guard phase == .active else { return }
             screenTime.refreshStatus()
+            model.refreshStreak()
             model.checkPendingIntercept()
             Task { await vault.refresh() }
         }

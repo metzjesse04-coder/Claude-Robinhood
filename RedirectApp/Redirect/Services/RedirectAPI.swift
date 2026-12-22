@@ -140,6 +140,12 @@ actor RedirectAPI {
 
     nonisolated static var isConfigured: Bool { baseURL != nil }
 
+    /// This install has an account on the server (it has talked to it before).
+    nonisolated static var hasAccount: Bool { Keychain.read(tokenKey) != nil }
+
+    /// The privacy policy, served by the backend.
+    nonisolated static var privacyURL: URL? { baseURL?.appendingPathComponent("privacy") }
+
     private let session: URLSession = {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 30
@@ -210,7 +216,17 @@ actor RedirectAPI {
                        body: ["amountCents": cents, "idempotencyKey": idempotencyKey])
     }
 
+    /// Deletes the account on the server and revokes every bank connection.
+    func deleteAccount() async throws {
+        guard Self.hasAccount else { return }
+        let _: Empty = try await send("DELETE", "/v1/me")
+        Keychain.delete(Self.tokenKey)
+    }
+
     // MARK: Plumbing
+
+    /// For endpoints that answer with no body (204).
+    private struct Empty: Decodable {}
 
     private func send<T: Decodable>(_ method: String, _ path: String, body: [String: Any]? = nil) async throws -> T {
         guard let base = Self.baseURL else { throw RedirectAPIError.notConfigured }
@@ -228,10 +244,11 @@ actor RedirectAPI {
             let message = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["message"] as? String
             throw RedirectAPIError.server(status: status, message: message)
         }
+        if data.isEmpty, let empty = Empty() as? T { return empty }
         return try decoder.decode(T.self, from: data)
     }
 
-    private static let tokenKey = "redirect.apiToken"
+    nonisolated private static let tokenKey = "redirect.apiToken"
 
     /// This install's API token, created on first use and kept in the Keychain.
     private func token() async throws -> String {

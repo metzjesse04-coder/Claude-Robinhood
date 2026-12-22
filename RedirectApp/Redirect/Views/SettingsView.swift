@@ -1,0 +1,219 @@
+import SwiftUI
+
+/// Settings: progress, notifications, vault and banks, privacy, and deleting your data.
+struct SettingsView: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var screenTime: ScreenTimeManager
+    @EnvironmentObject private var vault: VaultModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var showVaultSetup = false
+    @State private var showStreak = false
+    @State private var confirmDelete = false
+    @State private var deleteError: String?
+
+    private var version: String {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        return "\(v) (\(b))"
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Your progress") {
+                    Button { showStreak = true } label: {
+                        row("Bet-free streak", value: "\(model.streakDays) day\(model.streakDays == 1 ? "" : "s")",
+                            icon: "flame.fill", chevron: true)
+                    }
+                    row("Best streak", value: "\(model.bestStreakDays) day\(model.bestStreakDays == 1 ? "" : "s")",
+                        icon: "trophy.fill")
+                    row("Kept from betting", value: Money.format(cents: model.balanceCents), icon: "banknote.fill")
+                    row("Urges redirected", value: "\(model.redirects)", icon: "arrow.uturn.right")
+                }
+
+                Section {
+                    row("Notifications", value: screenTime.alertsAllowed ? "On" : "Off", icon: "bell.fill")
+                    if !screenTime.alertsAllowed {
+                        Button("Turn on notifications") { Task { await screenTime.fixAlerts() } }
+                    }
+                } footer: {
+                    Text("Needed for the \"Save it in Redirect\" button on blocked apps.")
+                }
+
+                if vault.isAvailable {
+                    Section {
+                        Button { showVaultSetup = true } label: {
+                            row("Vault and bank accounts",
+                                value: vault.vaultAccount.map { $0.mask.map { "••\($0)" } ?? $0.name } ?? "Not set up",
+                                icon: "building.columns.fill", chevron: true)
+                        }
+                        if vault.autosave?.available == true {
+                            row("Automatic saving", value: vault.autosaveOn ? "Weekly" : "Off",
+                                icon: "arrow.triangle.2.circlepath")
+                        }
+                    } footer: {
+                        Text("Redirect sees balances and transactions through Plaid, never your bank password, and never keeps your money.")
+                    }
+                }
+
+                Section("About") {
+                    if let url = RedirectAPI.privacyURL {
+                        Link(destination: url) {
+                            row("Privacy policy", value: "", icon: "hand.raised.fill", chevron: true)
+                        }
+                    }
+                    Link(destination: URL(string: "tel:18005224700")!) {
+                        row("National Problem Gambling Helpline", value: "", icon: "phone.fill", chevron: true)
+                    }
+                    row("Version", value: version, icon: "info.circle.fill")
+                }
+
+                Section {
+                    Button(role: .destructive) {
+                        confirmDelete = true
+                    } label: {
+                        if vault.isBusy { ProgressView() } else { Text("Delete my data") }
+                    }
+                    if let deleteError {
+                        Text(deleteError).font(.footnote).foregroundStyle(.red)
+                    }
+                } footer: {
+                    Text("Removes everything Redirect stores on this phone and on our server, unlinks your banks, and turns off your blocks. Your money stays in your own bank accounts.")
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.ground.ignoresSafeArea())
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.fontWeight(.semibold)
+                }
+            }
+            .sheet(isPresented: $showVaultSetup) { VaultSetupView().environmentObject(vault) }
+            .sheet(isPresented: $showStreak) { StreakView().environmentObject(model) }
+            .confirmationDialog("Delete all your Redirect data?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete my data", role: .destructive) { Task { await deleteEverything() } }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This can't be undone. Your blocks turn off too. If this is an urge, give it 15 minutes first.")
+            }
+        }
+        .tint(Theme.accent)
+    }
+
+    private func deleteEverything() async {
+        deleteError = nil
+        guard await vault.deleteAccount() else {
+            deleteError = "We couldn't reach the server, so nothing was deleted. Check your connection and try again."
+            return
+        }
+        screenTime.removeAllShields()
+        model.resetAll()
+        dismiss()
+    }
+
+    private func row(_ title: String, value: String, icon: String, chevron: Bool = false) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.footnote)
+                .foregroundStyle(.white)
+                .frame(width: 28, height: 28)
+                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 7))
+                .accessibilityHidden(true)
+            Text(title).foregroundStyle(Theme.ink)
+            Spacer()
+            Text(value).foregroundStyle(Theme.muted).monospacedDigit()
+            if chevron {
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.border)
+            }
+        }
+    }
+}
+
+/// The streak, the best run, and a kind way to start again after a slip.
+struct StreakView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmSlip = false
+    @State private var restarted = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 20) {
+                    VStack(spacing: 6) {
+                        Text("\(model.streakDays)")
+                            .font(Theme.display(72))
+                            .foregroundStyle(Theme.accent)
+                            .contentTransition(.numericText())
+                        Text(model.streakDays == 1 ? "day bet-free" : "days bet-free")
+                            .font(.headline).foregroundStyle(Theme.muted)
+                    }
+                    .padding(.top, 24)
+
+                    HStack {
+                        stat("Best streak", "\(model.bestStreakDays) day\(model.bestStreakDays == 1 ? "" : "s")")
+                        stat("Kept from betting", Money.format(cents: model.balanceCents))
+                    }
+                    .card()
+
+                    if restarted {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("Day one, again", systemImage: "sunrise.fill")
+                                .font(.headline).foregroundStyle(Theme.accent)
+                            Text("Telling the truth about a slip is a strong move. Your savings and your best streak are still here.")
+                                .font(.subheadline)
+                        }
+                        .card()
+                    } else {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Had a slip?").font(.headline)
+                            Text("It happens, and it doesn't erase your progress. Start a new streak today; your savings and best streak stay.")
+                                .font(.subheadline).foregroundStyle(Theme.muted)
+                            Button("I placed a bet. Start again today") { confirmSlip = true }
+                                .buttonStyle(SecondaryButtonStyle())
+                        }
+                        .card()
+                    }
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Want to talk to someone?").font(.headline)
+                        Text("Free, confidential, 24/7.").font(.subheadline).foregroundStyle(Theme.muted)
+                        Link(destination: URL(string: "tel:18005224700")!) {
+                            Label("Call 1-800-522-4700", systemImage: "phone.fill")
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                    }
+                    .card()
+                }
+                .padding(20)
+            }
+            .background(Theme.ground.ignoresSafeArea())
+            .foregroundStyle(Theme.ink)
+            .navigationTitle("Your streak")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.fontWeight(.semibold)
+                }
+            }
+            .confirmationDialog("Start a new streak today?", isPresented: $confirmSlip, titleVisibility: .visible) {
+                Button("Start again today") {
+                    withAnimation { model.restartStreak(); restarted = true }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Your savings and best streak are kept.")
+            }
+        }
+    }
+
+    private func stat(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption).foregroundStyle(Theme.muted)
+            Text(value).font(.title3.bold())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

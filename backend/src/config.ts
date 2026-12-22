@@ -40,6 +40,8 @@ const schema = z.object({
   SWEEP_MAX_CENTS: z.coerce.number().int().positive().default(100_000),
   /** Smallest one-time "Move it now" transfer; smaller saves wait for the weekly sweep. */
   ONE_TIME_MIN_CENTS: z.coerce.number().int().min(100).default(1_000),
+  /** Shown on the privacy page as the contact address. */
+  SUPPORT_EMAIL: z.email().optional(),
   WITHDRAWAL_HOLD_HOURS: z.coerce.number().min(0).default(72),
   MIRROR_BALANCE_BUFFER_CENTS: z.coerce.number().int().min(0).default(10_000),
 });
