@@ -18,7 +18,8 @@ concurrency:
 jobs:
   build-and-test:
     name: Build and test (no code signing)
-    runs-on: macos-15
+    # Intel Macs: GitHub often has no free Apple-silicon Macs for this account.
+    runs-on: macos-15-intel
     timeout-minutes: 30
     defaults:
       run:
