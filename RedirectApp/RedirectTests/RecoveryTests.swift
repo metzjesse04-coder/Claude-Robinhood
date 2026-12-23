@@ -38,6 +38,7 @@ final class RecoveryTests: XCTestCase {
     func testInsightsNeedThreeUrgesAndFindPatterns() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
+        calendar.locale = Locale(identifier: "en_US")
         let iso = ISO8601DateFormatter()
         // Two Sunday evenings and a Tuesday morning.
         let urges = [
