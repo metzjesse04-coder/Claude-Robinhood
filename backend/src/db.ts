@@ -133,6 +133,17 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 
 -- One-time sign-in codes sent by email.
+-- Messages sent from the app's "Contact us" form.
+CREATE TABLE IF NOT EXISTS support_messages (
+  id           TEXT PRIMARY KEY,
+  user_id      TEXT REFERENCES users(id) ON DELETE CASCADE,
+  message      TEXT NOT NULL,
+  reply_email  TEXT,
+  app_version  TEXT,
+  created_at   TEXT NOT NULL,
+  handled_at   TEXT
+);
+
 CREATE TABLE IF NOT EXISTS email_codes (
   email          TEXT PRIMARY KEY,
   code_hash      TEXT NOT NULL,

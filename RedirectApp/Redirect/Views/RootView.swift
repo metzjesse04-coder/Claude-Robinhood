@@ -17,7 +17,7 @@ struct RootView: View {
             }
         }
         .fullScreenCover(isPresented: $model.showIntercept) {
-            InterceptView().environmentObject(vault)
+            InterceptView().environmentObject(vault).environmentObject(screenTime)
         }
         .task {
             await account.refresh()

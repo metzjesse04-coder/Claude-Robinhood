@@ -125,11 +125,13 @@ struct ProtectionView: View {
 /// Help tab: people to talk to right now, and what to do with an urge.
 struct HelpView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var account: AccountModel
+    @State private var showContact = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Help").font(.title2.bold())
+                Text("Help").font(.largeTitle.bold()).padding(.top, 4)
 
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Talk to someone now").font(.headline)
@@ -167,11 +169,34 @@ struct HelpView: View {
                 Text("If you're thinking about harming yourself, call or text 988 (Suicide & Crisis Lifeline).")
                     .font(.footnote).foregroundStyle(Theme.muted)
                 helpLink("Call or text 988", icon: "phone.fill", url: "tel:988")
+
+                if RedirectAPI.isConfigured {
+                    Button { showContact = true } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: "envelope.fill")
+                                .foregroundStyle(Theme.accent)
+                                .frame(width: 44, height: 44)
+                                .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 12))
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Contact the Redirect team").font(.subheadline.weight(.semibold))
+                                Text("Something not working, or an idea? We read every message.")
+                                    .font(.footnote).foregroundStyle(Theme.muted)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(Theme.muted).accessibilityHidden(true)
+                        }
+                        .card()
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 8)
+                }
             }
             .padding(20)
         }
         .background(Theme.ground.ignoresSafeArea())
         .foregroundStyle(Theme.ink)
+        .sheet(isPresented: $showContact) { ContactView().environmentObject(account) }
     }
 
     private func helpLink(_ title: String, icon: String, url: String, primary: Bool = false) -> some View {

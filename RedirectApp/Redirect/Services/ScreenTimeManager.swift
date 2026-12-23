@@ -59,6 +59,7 @@ final class ScreenTimeManager: ObservableObject {
             alertsAllowed = settings.authorizationStatus == .authorized
                 || settings.authorizationStatus == .provisional
                 || settings.authorizationStatus == .ephemeral
+            updateProtectionReminder()
         }
     }
 
@@ -88,6 +89,7 @@ final class ScreenTimeManager: ObservableObject {
     func saveAndApply() {
         store.selectionData = try? JSONEncoder().encode(selection)
         applyShields()
+        updateProtectionReminder()
     }
 
     func applyShields() {
@@ -123,6 +125,84 @@ final class ScreenTimeManager: ObservableObject {
         if sites > 0 { parts.append("\(sites) betting site\(sites == 1 ? "" : "s")") }
         if blockDownloads { parts.append("app downloads") }
         return parts.isEmpty ? "Nothing picked yet" : parts.joined(separator: " · ")
+    }
+
+    // MARK: Protection checklist
+
+    enum Step: String, CaseIterable, Identifiable {
+        case access, apps, sites, alerts
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .access: return "Allow Screen Time access"
+            case .apps: return "Block your betting apps"
+            case .sites: return "Block betting websites"
+            case .alerts: return "Turn on alerts"
+            }
+        }
+
+        var why: String {
+            switch self {
+            case .access: return "Redirect can't step in without it."
+            case .apps: return "So opening one shows Redirect instead."
+            case .sites: return "Stops betting in Safari and in-app browsers too."
+            case .alerts: return "The \"Save it in Redirect\" button needs them."
+            }
+        }
+
+        var action: String {
+            switch self {
+            case .access: return "Allow"
+            case .apps: return "Choose apps"
+            case .sites: return "Turn on"
+            case .alerts: return "Turn on"
+            }
+        }
+    }
+
+    func isDone(_ step: Step) -> Bool {
+        switch step {
+        case .access: return isAuthorized
+        case .apps: return isAuthorized && blockedItemCount > 0
+        case .sites: return isAuthorized && strictMode
+        case .alerts: return alertsAllowed
+        }
+    }
+
+    var stepsDone: Int { Step.allCases.filter(isDone).count }
+    var fullyProtected: Bool { stepsDone == Step.allCases.count }
+    var nextStep: Step? { Step.allCases.first { !isDone($0) } }
+
+    /// Does a step directly where it can. Returns false for `.apps`, which needs the picker.
+    func complete(_ step: Step) async -> Bool {
+        switch step {
+        case .access: await requestAuthorization()
+        case .sites: strictMode = true
+        case .alerts: await fixAlerts()
+        case .apps: return false
+        }
+        return true
+    }
+
+    /// A nudge tomorrow evening if nothing is blocked yet; cancelled once something is.
+    func updateProtectionReminder() {
+        let id = "protection-reminder"
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [id])
+        guard !(isAuthorized && blockedItemCount > 0), store.hasOnboarded || isAuthorized else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "You're not protected yet"
+        content.body = "Take 30 seconds to block your betting apps, so Redirect can step in when an urge hits."
+        content.sound = .default
+        var when = DateComponents()
+        when.hour = 19
+        when.minute = 0
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+        let day = Calendar.current.dateComponents([.year, .month, .day], from: tomorrow)
+        when.year = day.year; when.month = day.month; when.day = day.day
+        center.add(UNNotificationRequest(identifier: id, content: content,
+                                         trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false)))
     }
 
     /// Removes every block. Should sit behind a cooling-off period in the real app.

@@ -48,6 +48,8 @@ const schema = z.object({
   EMAIL_FROM: z.string().optional(),
   /** Shown on the privacy page as the contact address. */
   SUPPORT_EMAIL: z.email().optional(),
+  /** Password for the /admin page (support messages and numbers). Unset: the page is off. */
+  ADMIN_PASSWORD: z.string().min(12).optional(),
   WITHDRAWAL_HOLD_HOURS: z.coerce.number().min(0).default(72),
   MIRROR_BALANCE_BUFFER_CENTS: z.coerce.number().int().min(0).default(10_000),
 });

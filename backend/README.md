@@ -144,6 +144,8 @@ sending the same key again returns the original result and never moves money twi
 | `POST /v1/auth/email/verify` | `{ email, code }`. Codes last 10 minutes, 5 tries. |
 | `POST /v1/auth/sign-out` | Stops this phone's token; the account stays. |
 | `GET/PUT /v1/me/progress` | The app's streak and saves, backed up for signed-in accounts. |
+| `POST /v1/support` | The app's Contact us form: `{ message, replyEmail?, appVersion? }`. 5 an hour. |
+| `GET /admin` | Password page (`ADMIN_PASSWORD`, any username): user numbers, transfers needing a look, messages. |
 | `GET /v1/summary` | Balance, held withdrawals, redirect and mirror counts, gambling spend in the last 30 days. |
 | `GET/PUT /v1/me/settings` | Mirror savings: `mirrorEnabled`, `mirrorPercent` (1–200), `mirrorDailyCapCents`. |
 | `PUT /v1/me/push-token` | Saves the device's APNs token. |

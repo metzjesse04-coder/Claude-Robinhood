@@ -49,6 +49,10 @@ instead. We collect as little as we can, we never sell your data, and we never s
   <li><b>Your progress</b>, if you created an account: your bet-free streak and the saves you've recorded, so
       they come back if you change phones.</li>
 </ul>
+<ul>
+  <li><b>Messages you send us</b> from Contact us, with the reply email you choose to give and your app
+      version, so we can help.</li>
+</ul>
 <p>If you set up a vault or link a bank, also:</p>
 <ul>
   <li><b>Bank information from Plaid.</b> When you link a bank through Plaid, we receive your accounts' names,

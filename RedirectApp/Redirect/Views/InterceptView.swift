@@ -6,6 +6,7 @@ import UIKit
 struct InterceptView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var vault: VaultModel
+    @EnvironmentObject private var screenTime: ScreenTimeManager
     @Environment(\.dismiss) private var dismiss
 
     @State private var amount = 50
@@ -390,6 +391,11 @@ struct InterceptView: View {
                     }
                 }
                 .card()
+            }
+
+            // The best moment to ask: they just felt an urge and beat it.
+            if !(screenTime.isAuthorized && screenTime.blockedItemCount > 0) {
+                ProtectionChecklist(title: "Stop the next urge before it starts")
             }
 
             if vault.vaultAccount != nil, model.redirects > 1 {

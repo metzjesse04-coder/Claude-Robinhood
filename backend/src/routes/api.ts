@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { submitSupportMessage } from '../services/support.js';
 import { z } from 'zod';
 import { decrypt, encrypt, newId } from '../crypto.js';
 import {
@@ -70,6 +71,19 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
     // Accounts: attach Sign in with Apple or an email to this phone's account,
     // or sign back in to an existing account (a new token is then returned).
     authed.get('/v1/me', async (request) => accountSummary(ctx, request.userId));
+
+    authed.post('/v1/support', async (request, reply) => {
+      const body = z
+        .object({
+          message: z.string().trim().min(1).max(5_000),
+          replyEmail: z.email().max(254).nullable().optional(),
+          appVersion: z.string().max(40).nullable().optional(),
+        })
+        .parse(request.body);
+      const result = await submitSupportMessage(ctx, request.userId, body);
+      if (!result.ok) return reply.code(result.status).send({ error: 'rate_limited', message: result.message });
+      return { sent: true };
+    });
 
     authed.post('/v1/auth/apple', async (request) => {
       const body = z

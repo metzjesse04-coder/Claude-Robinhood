@@ -1,16 +1,19 @@
 import SwiftUI
 
-/// The app after setup: three tabs, each with one job.
+/// The app after setup: four tabs, each with one job.
 struct MainTabView: View {
-    @State private var tab = Tab.savings
+    @State private var tab = Tab.home
 
-    enum Tab { case savings, protection, help }
+    enum Tab { case home, progress, protection, help }
 
     var body: some View {
         TabView(selection: $tab) {
             HomeView(openProtection: { tab = .protection })
-                .tabItem { Label("Savings", systemImage: "banknote") }
-                .tag(Tab.savings)
+                .tabItem { Label("Home", systemImage: "house.fill") }
+                .tag(Tab.home)
+            ProgressTab()
+                .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
+                .tag(Tab.progress)
             ProtectionView()
                 .tabItem { Label("Protection", systemImage: "lock.shield") }
                 .tag(Tab.protection)
@@ -21,7 +24,8 @@ struct MainTabView: View {
     }
 }
 
-/// Savings tab: the fund, a one-tap "I feel the urge" button, and the projection.
+/// Home: what you've kept, one big button for an urge, and what's left to protect.
+/// Everything else lives on the Progress tab, so this screen stays calm.
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var screenTime: ScreenTimeManager
@@ -31,28 +35,29 @@ struct HomeView: View {
     @State private var showAutosaveSetup = false
     @State private var showSettings = false
     @State private var showStreak = false
+    @State private var showRideItOut = false
     let openProtection: () -> Void
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 20) {
                 header
-                if vault.vaultAccount != nil {
-                    vaultCard
-                } else {
-                    balanceCard
-                    if vault.isAvailable { setUpVaultCard }
+                VStack(spacing: 0) {
+                    if vault.vaultAccount != nil { vaultCard } else { balanceCard }
                 }
-                urgeButton
-                if screenTime.isAuthorized && !screenTime.alertsAllowed {
-                    AlertsOffCard()
-                } else {
+                VStack(spacing: 10) {
+                    urgeButton
+                    Button { showRideItOut = true } label: {
+                        Label("Ride out an urge", systemImage: "wind")
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                }
+                if screenTime.fullyProtected {
                     protectionStatus
+                } else {
+                    ProtectionChecklist()
                 }
-                MotivationCard()
-                if let insights = model.insights { InsightsCard(insights: insights) }
-                if !model.deposits.isEmpty { recentSaves }
-                ProjectionCard()
+                if vault.vaultAccount == nil && vault.isAvailable { setUpVaultCard }
 
                 #if DEBUG
                 Button("Simulate opening a betting app") { model.showIntercept = true }
@@ -75,6 +80,51 @@ struct HomeView: View {
                 .environmentObject(account)
         }
         .sheet(isPresented: $showStreak) { StreakView().environmentObject(model) }
+        .fullScreenCover(isPresented: $showRideItOut) {
+            RideItOutView {}.environmentObject(model)
+        }
+    }
+
+    /// Streak and goal, along the bottom of the dark card.
+    private var heroFooter: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Rectangle().fill(Theme.inkBorder).frame(height: 1).padding(.vertical, 6)
+            Button { showStreak = true } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "flame.fill").foregroundStyle(.orange)
+                    Text("\(model.streakDays) day\(model.streakDays == 1 ? "" : "s") bet-free")
+                        .fontWeight(.semibold)
+                    if model.bestStreakDays > model.streakDays {
+                        Text("· best \(model.bestStreakDays)").foregroundStyle(Theme.mutedOnDark)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.mutedOnDark)
+                }
+                .font(.subheadline)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows your streak")
+            if let goal = model.goal {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(goal.name).font(.caption.weight(.semibold))
+                        Spacer()
+                        Text("\(Money.format(cents: model.goalProgressCents)) of \(Money.format(cents: goal.cents))")
+                            .font(.caption).monospacedDigit().foregroundStyle(Theme.mutedOnDark)
+                    }
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Theme.inkRaised)
+                            Capsule().fill(Theme.mint)
+                                .frame(width: max(6, geo.size.width * min(Double(model.goalProgressCents) / Double(max(goal.cents, 1)), 1)))
+                        }
+                    }
+                    .frame(height: 6)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 
     /// The real balance of the user's own savings account.
@@ -117,11 +167,12 @@ struct HomeView: View {
                 Text("\(Money.format(cents: kept)) redirected so far")
                     .font(.caption).foregroundStyle(Theme.mutedOnDark)
             }
+            heroFooter
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(.white)
-        .background(Theme.ink, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(Theme.ink, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     /// "Updated 5 min ago", from when the bank balance was last read.
@@ -132,45 +183,6 @@ struct HomeView: View {
         guard let date = f.date(from: raw) ?? ISO8601DateFormatter().date(from: raw) else { return nil }
         if Date().timeIntervalSince(date) < 60 { return "Updated just now" }
         return "Updated " + date.formatted(.relative(presentation: .named))
-    }
-
-    /// The last few saves, so progress feels real.
-    private var recentSaves: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Recent saves").font(.headline)
-                Spacer()
-                Text("\(model.redirects) total").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
-            }
-            ForEach(Array(model.recentDeposits.prefix(3).enumerated()), id: \.offset) { _, deposit in
-                HStack(spacing: 12) {
-                    Image(systemName: "arrow.uturn.right")
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(Theme.accent)
-                        .frame(width: 32, height: 32)
-                        .background(Theme.accentSoft, in: Circle())
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Saved instead of bet").font(.subheadline.weight(.semibold))
-                        Text(dayText(deposit.date)).font(.caption).foregroundStyle(Theme.muted)
-                    }
-                    Spacer()
-                    Text("+" + Money.format(cents: deposit.cents))
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(Theme.accent)
-                        .monospacedDigit()
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .card()
-    }
-
-    private func dayText(_ date: Date) -> String {
-        let time = date.formatted(date: .omitted, time: .shortened)
-        if Calendar.current.isDateInToday(date) { return "Today, \(time)" }
-        if Calendar.current.isDateInYesterday(date) { return "Yesterday, \(time)" }
-        return date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
     }
 
     @ViewBuilder
@@ -218,27 +230,25 @@ struct HomeView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
-            Text("Redirect").font(.title2.bold())
-            Spacer()
-            Button { showStreak = true } label: {
-                Label("\(model.streakDays) day\(model.streakDays == 1 ? "" : "s") bet-free", systemImage: "flame.fill")
+        HStack(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Date().formatted(.dateTime.weekday(.wide).month(.wide).day()).uppercased())
                     .font(.footnote.weight(.semibold))
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(Theme.accentSoft, in: Capsule())
-                    .foregroundStyle(Theme.accentDeep)
-            }
-            .accessibilityHint("Shows your streak")
-            Button { showSettings = true } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.body)
                     .foregroundStyle(Theme.muted)
-                    .frame(width: 36, height: 36)
-                    .background(Theme.card, in: Circle())
-                    .overlay(Circle().stroke(Theme.border))
+                Text("Redirect").font(.largeTitle.bold())
             }
-            .accessibilityLabel("Settings")
+            Spacer()
+            Button { showSettings = true } label: {
+                Image(systemName: account.isSignedIn ? "person.crop.circle.fill" : "gearshape.fill")
+                    .font(.system(size: account.isSignedIn ? 34 : 18))
+                    .foregroundStyle(account.isSignedIn ? Theme.accent : Theme.muted)
+                    .frame(width: 38, height: 38)
+                    .background(account.isSignedIn ? Color.clear : Theme.card, in: Circle())
+                    .overlay(Circle().stroke(account.isSignedIn ? Color.clear : Theme.border))
+            }
+            .accessibilityLabel(account.isSignedIn ? "Account and settings" : "Settings")
         }
+        .padding(.top, 4)
     }
 
     private var balanceCard: some View {
@@ -250,11 +260,12 @@ struct HomeView: View {
                  ? "Every urge you redirect counts here."
                  : "From \(model.redirects) urge\(model.redirects == 1 ? "" : "s") redirected")
                 .font(.caption).foregroundStyle(Theme.mutedOnDark)
+            heroFooter
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(.white)
-        .background(Theme.ink, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(Theme.ink, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     /// Lets people redirect an urge without waiting for a blocked app.
@@ -262,7 +273,7 @@ struct HomeView: View {
         Button {
             model.showIntercept = true
         } label: {
-            Label("Feeling the urge? Save it instead", systemImage: "arrow.uturn.right")
+            Label("I'm feeling the urge", systemImage: "hand.raised.fill")
         }
         .buttonStyle(PrimaryButtonStyle())
     }
@@ -278,9 +289,9 @@ struct HomeView: View {
                                 in: RoundedRectangle(cornerRadius: 12))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(screenTime.isAuthorized ? "Protection is on" : "Protection is off")
+                    Text("This phone is protected")
                         .font(.subheadline.weight(.semibold))
-                    Text(screenTime.isAuthorized ? screenTime.protectionSummary : "Tap to turn Screen Time access back on")
+                    Text(screenTime.protectionSummary)
                         .font(.footnote).foregroundStyle(Theme.muted)
                 }
                 Spacer()
@@ -290,4 +301,122 @@ struct HomeView: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+/// Progress: the streak, the goal and the why, urge patterns, every save, and
+/// what it could grow into.
+struct ProgressTab: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var showStreak = false
+    @State private var showAllSaves = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    streakCard
+                    MotivationCard()
+                    if let insights = model.insights {
+                        InsightsCard(insights: insights)
+                    } else {
+                        insightsTeaser
+                    }
+                    if !model.deposits.isEmpty { recentSaves }
+                    ProjectionCard()
+                }
+                .padding(20)
+            }
+            .background(Theme.ground.ignoresSafeArea())
+            .foregroundStyle(Theme.ink)
+            .navigationTitle("Progress")
+            .sheet(isPresented: $showStreak) { StreakView().environmentObject(model) }
+        }
+    }
+
+    private var streakCard: some View {
+        Button { showStreak = true } label: {
+            HStack(spacing: 0) {
+                stat("\(model.streakDays)", "day\(model.streakDays == 1 ? "" : "s") bet-free", icon: "flame.fill", tint: .orange)
+                Divider().frame(height: 44)
+                stat("\(model.bestStreakDays)", "best streak", icon: "trophy.fill", tint: Theme.accent)
+                Divider().frame(height: 44)
+                stat("\(model.urges.count)", "urges handled", icon: "hand.raised.fill", tint: Theme.accent)
+            }
+            .card()
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func stat(_ value: String, _ label: String, icon: String, tint: Color) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: icon).foregroundStyle(tint).accessibilityHidden(true)
+            Text(value).font(.title2.bold()).monospacedDigit()
+            Text(label).font(.caption).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var insightsTeaser: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "sparkle.magnifyingglass")
+                .font(.title3).foregroundStyle(Theme.accent)
+                .frame(width: 44, height: 44)
+                .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Your urge patterns").font(.subheadline.weight(.semibold))
+                Text("After \(UrgeInsights.minimumUrges) urges, you'll see when they hit and what sets them off.")
+                    .font(.footnote).foregroundStyle(Theme.muted)
+            }
+        }
+        .card()
+    }
+
+    /// The last few saves, so progress feels real.
+    private var recentSaves: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Recent saves").font(.headline)
+                Spacer()
+                Text("\(model.redirects) total").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+            }
+            ForEach(Array(model.recentDeposits.prefix(showAllSaves ? 50 : 5).enumerated()), id: \.offset) { _, deposit in
+                HStack(spacing: 12) {
+                    Image(systemName: "arrow.uturn.right")
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 32, height: 32)
+                        .background(Theme.accentSoft, in: Circle())
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Saved instead of bet").font(.subheadline.weight(.semibold))
+                        Text(dayText(deposit.date)).font(.caption).foregroundStyle(Theme.muted)
+                    }
+                    Spacer()
+                    Text("+" + Money.format(cents: deposit.cents))
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(Theme.accent)
+                        .monospacedDigit()
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if model.recentDeposits.count > 5 {
+                Button(showAllSaves ? "Show fewer" : "Show all \(model.recentDeposits.count)") {
+                    withAnimation { showAllSaves.toggle() }
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.accent)
+            }
+        }
+        .card()
+    }
+
+    private func dayText(_ date: Date) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        if Calendar.current.isDateInToday(date) { return "Today, \(time)" }
+        if Calendar.current.isDateInYesterday(date) { return "Yesterday, \(time)" }
+        return date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+    }
+
 }

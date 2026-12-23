@@ -268,6 +268,15 @@ actor RedirectAPI {
                        body: ["amountCents": cents, "idempotencyKey": idempotencyKey])
     }
 
+    // MARK: Support
+
+    func sendSupportMessage(_ message: String, replyEmail: String?, appVersion: String) async throws {
+        struct Sent: Decodable { let sent: Bool }
+        var body: [String: Any] = ["message": message, "appVersion": appVersion]
+        if let replyEmail, !replyEmail.isEmpty { body["replyEmail"] = replyEmail }
+        let _: Sent = try await send("POST", "/v1/support", body: body)
+    }
+
     // MARK: Accounts
 
     func authOptions() async throws -> AuthOptions { try await send("GET", "/v1/auth/options") }

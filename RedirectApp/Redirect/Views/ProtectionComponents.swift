@@ -135,3 +135,78 @@ struct AlertsOffCard: View {
         .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
     }
 }
+
+/// "Protection: 2 of 4", with a one-tap button for the next missing step.
+/// Shown on Home until everything is on, and after a save if nothing is blocked.
+struct ProtectionChecklist: View {
+    @EnvironmentObject private var screenTime: ScreenTimeManager
+    @State private var showPicker = false
+    var title = "Finish protecting this phone"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.headline)
+                Spacer()
+                Text("\(screenTime.stepsDone) of \(ScreenTimeManager.Step.allCases.count)")
+                    .font(.footnote.weight(.bold)).monospacedDigit()
+                    .foregroundStyle(Theme.accentDeep)
+            }
+            ProgressBar(fraction: Double(screenTime.stepsDone) / Double(ScreenTimeManager.Step.allCases.count))
+
+            ForEach(ScreenTimeManager.Step.allCases) { step in
+                let done = screenTime.isDone(step)
+                let isNext = screenTime.nextStep == step
+                HStack(spacing: 12) {
+                    Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(done ? Theme.accent : Theme.border)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(step.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(done ? Theme.muted : Theme.ink)
+                            .strikethrough(done, color: Theme.muted)
+                        if isNext { Text(step.why).font(.caption).foregroundStyle(Theme.muted) }
+                    }
+                    Spacer()
+                    if isNext {
+                        Button(step.action) { Task { await run(step) } }
+                            .font(.footnote.weight(.bold))
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(Theme.accent, in: Capsule())
+                            .foregroundStyle(.white)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(done ? "Done" : "Not done")
+            }
+        }
+        .card()
+        .sheet(isPresented: $showPicker) { BettingAppPicker().environmentObject(screenTime) }
+        .onChange(of: showPicker) { isShowing in
+            if !isShowing { screenTime.saveAndApply() }
+        }
+    }
+
+    private func run(_ step: ScreenTimeManager.Step) async {
+        if await !screenTime.complete(step) { showPicker = true }
+    }
+}
+
+/// A thin rounded progress bar.
+struct ProgressBar: View {
+    let fraction: Double
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.accentSoft)
+                Capsule().fill(Theme.accent)
+                    .frame(width: max(8, geo.size.width * min(max(fraction, 0), 1)))
+                    .animation(.easeInOut(duration: 0.4), value: fraction)
+            }
+        }
+        .frame(height: 8)
+        .accessibilityHidden(true)
+    }
+}

@@ -103,14 +103,14 @@ export interface TestApp {
   newUser(): Promise<{ userId: string; headers: Record<string, string> }>;
 }
 
-export async function makeTestApp(options: { vaultMode?: 'linked_savings' | 'custodial'; autosave?: boolean; testSystem?: boolean; noEmail?: boolean } = {}): Promise<TestApp> {
+export async function makeTestApp(options: { vaultMode?: 'linked_savings' | 'custodial'; autosave?: boolean; testSystem?: boolean; noEmail?: boolean; env?: Record<string, string> } = {}): Promise<TestApp> {
   const mover = new FakeMoneyMover({ testSystem: options.testSystem });
   const email = new FakeEmail();
   const bank = new FakeBank();
   const push = new FakePush();
   const clock = { now: new Date('2026-12-21T12:00:00Z') };
   const vaultMode = options.vaultMode ?? 'linked_savings';
-  const config = loadConfig({ ENCRYPTION_KEY: 'ab'.repeat(32), DATABASE_PATH: ':memory:', VAULT_MODE: vaultMode });
+  const config = loadConfig({ ENCRYPTION_KEY: 'ab'.repeat(32), DATABASE_PATH: ':memory:', VAULT_MODE: vaultMode, ...options.env });
   const { app, ctx } = await buildApp(
     {
       db: openDb(':memory:'),
