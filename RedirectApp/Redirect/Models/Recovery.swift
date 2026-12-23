@@ -134,9 +134,9 @@ struct Milestone: Identifiable, Equatable {
 
     /// The milestones reached but not yet celebrated, biggest first.
     static func due(streakDays: Int, keptCents: Int, celebrated: Set<String>) -> [Milestone] {
-        let streaks = Self.streakDays.filter { $0 <= streakDays }.map(streak)
-        let kept = Self.keptCents.filter { $0 <= keptCents }.map(kept)
-        return (streaks.reversed() + kept.reversed()).filter { !celebrated.contains($0.id) }
+        let streaks: [Milestone] = Self.streakDays.filter { $0 <= streakDays }.reversed().map { Self.streak($0) }
+        let kept: [Milestone] = Self.keptCents.filter { $0 <= keptCents }.reversed().map { Self.kept($0) }
+        return (streaks + kept).filter { !celebrated.contains($0.id) }
     }
 
     /// The next streak milestone after `days`, if any.
