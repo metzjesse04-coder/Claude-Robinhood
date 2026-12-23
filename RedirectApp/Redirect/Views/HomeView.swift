@@ -55,7 +55,7 @@ struct HomeView: View {
                 if screenTime.fullyProtected {
                     protectionStatus
                 } else {
-                    ProtectionChecklist()
+                    SetupChecklist()
                 }
                 if vault.vaultAccount == nil && vault.isAvailable { setUpVaultCard }
 

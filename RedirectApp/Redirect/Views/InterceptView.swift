@@ -395,7 +395,7 @@ struct InterceptView: View {
 
             // The best moment to ask: they just felt an urge and beat it.
             if !(screenTime.isAuthorized && screenTime.blockedItemCount > 0) {
-                ProtectionChecklist(title: "Stop the next urge before it starts")
+                SetupChecklist(title: "Stop the next urge before it starts")
             }
 
             if vault.vaultAccount != nil, model.redirects > 1 {

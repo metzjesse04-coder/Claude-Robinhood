@@ -138,7 +138,7 @@ struct AlertsOffCard: View {
 
 /// "Protection: 2 of 4", with a one-tap button for the next missing step.
 /// Shown on Home until everything is on, and after a save if nothing is blocked.
-struct ProtectionChecklist: View {
+struct SetupChecklist: View {
     @EnvironmentObject private var screenTime: ScreenTimeManager
     @State private var showPicker = false
     var title = "Finish protecting this phone"
