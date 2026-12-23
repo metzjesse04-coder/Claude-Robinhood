@@ -108,6 +108,18 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
           deposits: z
             .array(z.object({ date: z.string().datetime({ offset: true }), cents: z.number().int().min(0).max(100_000_000) }))
             .max(5_000),
+          reasons: z.array(z.string().max(300)).max(3).optional(),
+          goal: z.object({ name: z.string().max(60), cents: z.number().int().min(100).max(100_000_000) }).nullable().optional(),
+          urges: z
+            .array(
+              z.object({
+                date: z.string().datetime({ offset: true }),
+                trigger: z.string().max(30).nullable().optional(),
+                outcome: z.enum(['saved', 'rodeOut']),
+              }),
+            )
+            .max(5_000)
+            .optional(),
         })
         .parse(request.body);
       saveProgress(ctx, request.userId, progress);

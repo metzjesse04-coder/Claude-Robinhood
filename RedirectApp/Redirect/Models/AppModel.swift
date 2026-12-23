@@ -37,6 +37,15 @@ final class AppModel: ObservableObject {
 
     @Published var showIntercept = false
 
+    /// Why they're quitting, in their own words (shown when an urge hits).
+    @Published private(set) var reasons: [String]
+    /// What they're saving for.
+    @Published private(set) var goal: SavingsGoal?
+    /// Urges they've handled, newest last.
+    @Published private(set) var urges: [Urge]
+    /// A milestone to celebrate now (RootView shows it).
+    @Published var milestoneToCelebrate: Milestone?
+
     /// Days since the last bet (or since setup), and the longest run so far.
     @Published private(set) var streakDays: Int
     @Published private(set) var bestStreakDays: Int
@@ -48,6 +57,9 @@ final class AppModel: ObservableObject {
         self.hasOnboarded = store.hasOnboarded
         self.streakDays = store.streakDays
         self.bestStreakDays = store.bestStreakDays
+        self.reasons = store.reasons
+        self.goal = store.goal
+        self.urges = store.urges
         self.balanceCents = store.balanceCents
         self.redirects = store.redirects
         // Balances saved before deposits were tracked count as one deposit.
@@ -102,6 +114,12 @@ final class AppModel: ObservableObject {
         Projection.futureValue(ofOneTime: dollars, annualRatePercent: ratePercent, years: yearsInt)
     }
 
+    /// Patterns in their urges, once there are a few.
+    var insights: UrgeInsights? { UrgeInsights.from(urges) }
+
+    /// What counts toward the goal: the vault's real balance if linked, else what they've kept.
+    var goalProgressCents: Int { vaultBalanceCents ?? balanceCents }
+
     /// The most recent saves, newest first.
     var recentDeposits: [Deposit] { Array(deposits.suffix(5).reversed()) }
 
@@ -117,6 +135,43 @@ final class AppModel: ObservableObject {
     func refreshStreak() {
         streakDays = store.streakDays
         bestStreakDays = store.bestStreakDays
+        MilestoneReminder.schedule(streakStart: store.streakStart, currentDays: streakDays)
+        checkMilestones()
+    }
+
+    // MARK: Recovery tools
+
+    func setReasons(_ new: [String]) {
+        reasons = new.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.prefix(3).map { $0 }
+        store.reasons = reasons
+    }
+
+    func setGoal(_ new: SavingsGoal?) {
+        goal = new
+        store.goal = new
+    }
+
+    /// Logs an urge they handled. Returns its index so a trigger can be added after.
+    @discardableResult
+    func logUrge(_ outcome: Urge.Outcome) -> Int {
+        urges.append(Urge(date: Date(), trigger: nil, outcome: outcome))
+        store.urges = urges
+        return urges.count - 1
+    }
+
+    func setTrigger(_ trigger: Trigger?, forUrgeAt index: Int) {
+        guard urges.indices.contains(index) else { return }
+        urges[index].trigger = trigger?.rawValue
+        store.urges = urges
+    }
+
+    /// Queues the biggest milestone reached but not yet celebrated; marks the rest as seen.
+    func checkMilestones() {
+        guard hasOnboarded, milestoneToCelebrate == nil else { return }
+        let due = Milestone.due(streakDays: streakDays, keptCents: balanceCents, celebrated: store.celebratedMilestones)
+        guard let first = due.first else { return }
+        store.celebratedMilestones.formUnion(due.map(\.id))
+        milestoneToCelebrate = first
     }
 
     /// After a slip: a new streak starts today. Savings and the best streak are kept.
@@ -135,7 +190,12 @@ final class AppModel: ObservableObject {
             bestStreakDays: bestStreakDays,
             balanceCents: balanceCents,
             redirects: redirects,
-            deposits: deposits.suffix(5_000).map { Progress.Save(date: iso.string(from: $0.date), cents: $0.cents) }
+            deposits: deposits.suffix(5_000).map { Progress.Save(date: iso.string(from: $0.date), cents: $0.cents) },
+            reasons: reasons,
+            goal: goal.map { Progress.Goal(name: $0.name, cents: $0.cents) },
+            urges: urges.suffix(5_000).map {
+                Progress.UrgeEntry(date: iso.string(from: $0.date), trigger: $0.trigger, outcome: $0.outcome.rawValue)
+            }
         )
     }
 
@@ -160,6 +220,22 @@ final class AppModel: ObservableObject {
         store.deposits = deposits
         store.balanceCents = balanceCents
         store.redirects = redirects
+
+        if reasons.isEmpty, let saved = saved.reasons { setReasons(saved) }
+        if goal == nil, let saved = saved.goal { setGoal(SavingsGoal(name: saved.name, cents: saved.cents)) }
+        if let savedUrges = saved.urges {
+            let restoredUrges = savedUrges.compactMap { u -> Urge? in
+                guard let date = iso.date(from: u.date), let outcome = Urge.Outcome(rawValue: u.outcome) else { return nil }
+                return Urge(date: date, trigger: u.trigger, outcome: outcome)
+            }
+            var seenUrges = Set<Int>()
+            urges = (urges + restoredUrges).sorted { $0.date < $1.date }
+                .filter { seenUrges.insert(Int($0.date.timeIntervalSince1970)).inserted }
+            store.urges = urges
+        }
+        // Don't re-celebrate what was celebrated on the old phone.
+        store.celebratedMilestones.formUnion(
+            Milestone.due(streakDays: store.streakDays, keptCents: balanceCents, celebrated: []).map(\.id))
         refreshStreak()
     }
 
@@ -171,6 +247,10 @@ final class AppModel: ObservableObject {
         deposits = []
         betEstimateWeekly = nil
         vaultBalanceCents = nil
+        reasons = []
+        goal = nil
+        urges = []
+        milestoneToCelebrate = nil
         refreshStreak()
         hasOnboarded = false
     }
@@ -185,6 +265,8 @@ final class AppModel: ObservableObject {
         store.deposits = deposits
         store.balanceCents = balanceCents
         store.redirects = redirects
+        logUrge(.saved)
+        checkMilestones()
     }
 
     /// Opens the intercept screen if the shield asked for it in the last 15 minutes.

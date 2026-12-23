@@ -37,6 +37,9 @@ export interface Progress {
   balanceCents: number;
   redirects: number;
   deposits: Array<{ date: string; cents: number }>;
+  reasons?: string[];
+  goal?: { name: string; cents: number } | null;
+  urges?: Array<{ date: string; trigger?: string | null; outcome: 'saved' | 'rodeOut' }>;
 }
 
 export function accountSummary(ctx: AppContext, userId: string) {

@@ -15,7 +15,7 @@ struct InterceptView: View {
     @FocusState private var customFocused: Bool
     @State private var isSending = false
     @State private var savedAmount: Int?
-    @State private var showCooldown = false
+    @State private var showRideItOut = false
     @State private var errorMessage: String?
     @State private var showAutosaveSetup = false
     @State private var moveResult: MoveNowResult?
@@ -53,6 +53,18 @@ struct InterceptView: View {
                      ? "This urge will pass. Turn it into savings instead."
                      : "You’ve gone \(model.streakDays) day\(model.streakDays == 1 ? "" : "s") without betting. Turn this urge into savings instead.")
                     .foregroundStyle(Theme.mutedOnDark)
+            }
+
+            if !model.reasons.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Remember why").font(.footnote.weight(.semibold)).foregroundStyle(Theme.mint)
+                    ForEach(model.reasons, id: \.self) { reason in
+                        Text("“\(reason)”").font(.headline)
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.inkRaised, in: RoundedRectangle(cornerRadius: 14))
             }
 
             VStack(alignment: .leading, spacing: 10) {
@@ -146,18 +158,13 @@ struct InterceptView: View {
                 }
                 .foregroundStyle(.white)
 
-                if showCooldown {
-                    Text("It stays blocked for now. Urges usually peak and pass within 15–20 minutes. Try a walk, a glass of water, or a call to someone you trust.")
-                        .font(.footnote)
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(Theme.warningText)
-                } else {
-                    Button("I still want to open it") { showCooldown = true }
-                        .font(.footnote)
-                        .underline()
-                        .frame(minHeight: 44)
-                        .foregroundStyle(Theme.mutedOnDark)
+                Button { showRideItOut = true } label: {
+                    Label("Ride it out instead (10 minutes)", systemImage: "wind")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.inkBorder))
                 }
+                .foregroundStyle(.white)
 
                 Button("Close") { dismiss() }
                     .font(.footnote)
@@ -173,6 +180,9 @@ struct InterceptView: View {
         .foregroundStyle(.white)
         .sheet(isPresented: $showAutosaveSetup) {
             VaultSetupView(scrollToAutosave: true).environmentObject(vault)
+        }
+        .fullScreenCover(isPresented: $showRideItOut) {
+            RideItOutView { dismiss() }.environmentObject(model)
         }
     }
 
@@ -314,18 +324,23 @@ struct InterceptView: View {
     // MARK: Saved
 
     private func savedScreen(_ dollars: Int) -> some View {
+        ScrollView {
         VStack(spacing: 18) {
             Image(systemName: "checkmark")
                 .font(.system(size: 34, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 76, height: 76)
                 .background(Theme.accent, in: Circle())
-                .padding(.top, 60)
+                .padding(.top, 36)
                 .accessibilityHidden(true)
             Text("$\(dollars) saved, not bet.").font(Theme.display(30))
             Text("Left to grow, that one choice could be worth **\(Money.format(model.futureValue(ofOneTime: Double(dollars))))** in \(model.yearsInt) years.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.muted)
+
+            let urgeIndex = model.urges.count - 1
+            TriggerPicker { model.setTrigger($0, forUrgeAt: urgeIndex) }
+                .card()
 
             if let result = moveResult {
                 moveResultCard(result, dollars: dollars)
@@ -383,11 +398,12 @@ struct InterceptView: View {
                     .foregroundStyle(Theme.accentDeep)
             }
 
-            Spacer()
             Button("Back to home") { dismiss() }
                 .buttonStyle(PrimaryButtonStyle(background: Theme.ink))
+                .padding(.top, 8)
         }
         .padding(24)
+        }
         .background(Theme.ground.ignoresSafeArea())
         .foregroundStyle(Theme.ink)
         .sheet(isPresented: $showAutosaveSetup) {

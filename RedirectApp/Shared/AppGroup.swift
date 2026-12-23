@@ -30,6 +30,10 @@ final class SharedStore {
         static let blockDownloads = "blockDownloads"
         static let deposits = "deposits"
         static let bestStreakDays = "bestStreakDays"
+        static let reasons = "reasons"
+        static let goal = "goal"
+        static let urges = "urges"
+        static let celebrated = "celebratedMilestones"
     }
 
     var hasOnboarded: Bool {
@@ -67,7 +71,8 @@ final class SharedStore {
     /// Forgets everything stored on this phone (used by "Delete my data").
     func resetAll() {
         for key in [Key.hasOnboarded, Key.balanceCents, Key.redirects, Key.streakStart, Key.pendingIntercept,
-                    Key.selection, Key.strictMode, Key.blockDownloads, Key.deposits, Key.bestStreakDays] {
+                    Key.selection, Key.strictMode, Key.blockDownloads, Key.deposits, Key.bestStreakDays,
+                    Key.reasons, Key.goal, Key.urges, Key.celebrated] {
             defaults.removeObject(forKey: key)
         }
     }
@@ -111,6 +116,54 @@ final class SharedStore {
         get { defaults.bool(forKey: Key.blockDownloads) }
         set { defaults.set(newValue, forKey: Key.blockDownloads) }
     }
+}
+
+extension SharedStore {
+    /// The user's own reasons for quitting, shown when an urge hits (also on the shield).
+    var reasons: [String] {
+        get { defaults.stringArray(forKey: Key.reasons) ?? [] }
+        set { defaults.set(newValue, forKey: Key.reasons) }
+    }
+
+    /// What they're saving for.
+    var goal: SavingsGoal? {
+        get { decode(SavingsGoal.self, Key.goal) }
+        set { encode(newValue, Key.goal) }
+    }
+
+    /// Every urge they told us about, newest last.
+    var urges: [Urge] {
+        get { decode([Urge].self, Key.urges) ?? [] }
+        set { encode(newValue, Key.urges) }
+    }
+
+    /// Milestones already celebrated, e.g. "streak-7", "kept-10000".
+    var celebratedMilestones: Set<String> {
+        get { Set(defaults.stringArray(forKey: Key.celebrated) ?? []) }
+        set { defaults.set(Array(newValue).sorted(), forKey: Key.celebrated) }
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, _ key: String) -> T? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+    }
+
+    private func encode<T: Encodable>(_ value: T?, _ key: String) {
+        if let value { defaults.set(try? JSONEncoder().encode(value), forKey: key) } else { defaults.removeObject(forKey: key) }
+    }
+}
+
+/// What the user is saving for.
+struct SavingsGoal: Codable, Equatable {
+    var name: String
+    var cents: Int
+}
+
+/// One urge: when, what set it off, and what they did with it.
+struct Urge: Codable, Equatable {
+    enum Outcome: String, Codable { case saved, rodeOut }
+    let date: Date
+    var trigger: String?
+    let outcome: Outcome
 }
 
 /// One transfer into the emergency fund.

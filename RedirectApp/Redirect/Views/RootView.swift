@@ -27,6 +27,18 @@ struct RootView: View {
         .onReceive(model.$deposits.dropFirst()) { _ in account.backUp(model.progress) }
         .onReceive(model.$bestStreakDays.dropFirst()) { _ in account.backUp(model.progress) }
         .onReceive(model.$streakDays.dropFirst()) { _ in account.backUp(model.progress) }
+        .onReceive(model.$reasons.dropFirst()) { _ in account.backUp(model.progress) }
+        .onReceive(model.$goal.dropFirst()) { _ in account.backUp(model.progress) }
+        .onReceive(model.$urges.dropFirst().debounce(for: .seconds(2), scheduler: RunLoop.main)) { _ in
+            account.backUp(model.progress)
+        }
+        // Celebrate milestones once the intercept is out of the way.
+        .sheet(item: Binding(
+            get: { model.showIntercept ? nil : model.milestoneToCelebrate },
+            set: { if $0 == nil { model.milestoneToCelebrate = nil } }
+        )) { milestone in
+            MilestoneView(milestone: milestone).environmentObject(model)
+        }
         .onReceive(vault.$vault) { summary in
             // The projection grows from the vault's real balance once there is one.
             model.vaultBalanceCents = summary?.account == nil ? nil : summary?.balanceCents
@@ -36,6 +48,7 @@ struct RootView: View {
             screenTime.refreshStatus()
             model.refreshStreak()
             model.checkPendingIntercept()
+            model.checkMilestones()
             Task { await vault.refresh() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .redirectOpenIntercept)) { _ in

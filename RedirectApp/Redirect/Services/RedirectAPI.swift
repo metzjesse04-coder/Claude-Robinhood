@@ -102,11 +102,24 @@ struct Progress: Codable, Equatable {
         let date: String
         let cents: Int
     }
+    struct Goal: Codable, Equatable {
+        let name: String
+        let cents: Int
+    }
+    struct UrgeEntry: Codable, Equatable {
+        let date: String
+        let trigger: String?
+        let outcome: String
+    }
     let streakStart: String?
     let bestStreakDays: Int
     let balanceCents: Int
     let redirects: Int
     let deposits: [Save]
+    // Added later; optional so older backups still decode.
+    var reasons: [String]? = nil
+    var goal: Goal? = nil
+    var urges: [UrgeEntry]? = nil
 }
 
 struct AuthOptions: Codable {

@@ -49,6 +49,8 @@ struct HomeView: View {
                 } else {
                     protectionStatus
                 }
+                MotivationCard()
+                if let insights = model.insights { InsightsCard(insights: insights) }
                 if !model.deposits.isEmpty { recentSaves }
                 ProjectionCard()
 

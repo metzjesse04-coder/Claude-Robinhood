@@ -67,6 +67,9 @@ describe('Sign in with Apple', () => {
       balanceCents: 7_500,
       redirects: 3,
       deposits: [{ date: '2026-12-20T18:00:00.000Z', cents: 5_000 }],
+      reasons: ['For my kids'],
+      goal: { name: 'Emergency fund', cents: 100_000 },
+      urges: [{ date: '2026-12-20T18:00:00.000Z', trigger: 'gameOn', outcome: 'saved' as const }],
     };
     await t.app.inject({ method: 'PUT', url: '/v1/me/progress', headers: old.headers, payload: progress });
     await apple(old.headers);

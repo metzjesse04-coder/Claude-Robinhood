@@ -8,6 +8,8 @@ struct SettingsView: View {
     @EnvironmentObject private var account: AccountModel
     @Environment(\.dismiss) private var dismiss
     @State private var showSignUp = false
+    @State private var showReasons = false
+    @State private var showGoal = false
     @State private var confirmSignOut = false
     @State private var showVaultSetup = false
     @State private var showStreak = false
@@ -53,6 +55,14 @@ struct SettingsView: View {
                         icon: "trophy.fill")
                     row("Kept from betting", value: Money.format(cents: model.balanceCents), icon: "banknote.fill")
                     row("Urges redirected", value: "\(model.redirects)", icon: "arrow.uturn.right")
+                    Button { showReasons = true } label: {
+                        row("Your why", value: model.reasons.isEmpty ? "Add" : "\(model.reasons.count)",
+                            icon: "heart.text.square.fill", chevron: true)
+                    }
+                    Button { showGoal = true } label: {
+                        row("Savings goal", value: model.goal.map { Money.format(cents: $0.cents) } ?? "Add",
+                            icon: "target", chevron: true)
+                    }
                 }
 
                 Section {
@@ -116,6 +126,8 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $showVaultSetup) { VaultSetupView().environmentObject(vault) }
             .sheet(isPresented: $showStreak) { StreakView().environmentObject(model) }
+            .sheet(isPresented: $showReasons) { ReasonsEditor().environmentObject(model) }
+            .sheet(isPresented: $showGoal) { GoalEditor().environmentObject(model) }
             .sheet(isPresented: $showSignUp) {
                 NavigationStack {
                     SignUpView { showSignUp = false }

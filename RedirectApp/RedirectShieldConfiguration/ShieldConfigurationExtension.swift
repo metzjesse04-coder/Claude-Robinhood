@@ -28,7 +28,8 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
     }
 
     private func makeConfiguration() -> ShieldConfiguration {
-        let days = SharedStore.shared.streakDays
+        let store = SharedStore.shared
+        let days = store.streakDays
         let streakLine: String
         switch days {
         case 0: streakLine = "This urge will pass. You don't have to act on it."
@@ -47,7 +48,8 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
                 .withTintColor(mint, renderingMode: .alwaysOriginal),
             title: ShieldConfiguration.Label(text: "Don't bet. Put it in Redirect instead.", color: .white),
             subtitle: ShieldConfiguration.Label(
-                text: "\(streakLine) Tap below and we'll help you save the money instead.",
+                text: store.reasons.first.map { "Remember why: “\($0)”\n\n\(streakLine)" }
+                    ?? "\(streakLine) Tap below and we'll help you save the money instead.",
                 color: muted
             ),
             primaryButtonLabel: ShieldConfiguration.Label(text: "Save it in Redirect", color: ink),
