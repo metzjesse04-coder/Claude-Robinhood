@@ -35,6 +35,15 @@ function migrate(db: DB) {
   // Accounts: the app's streak and saves, so they come back on a new phone.
   addColumn('users', 'progress', 'TEXT');
   addColumn('users', 'progress_updated_at', 'TEXT');
+  // Check-ins from the app (protection status), for partners.
+  addColumn('users', 'last_seen_at', 'TEXT');
+  addColumn('users', 'protection', 'TEXT');
+  addColumn('users', 'quiet_alerted_at', 'TEXT');
+  // Bank watch: gambling payments seen up to here have been shown to the user.
+  addColumn('users', 'bank_watch_ack_at', 'TEXT');
+  // Betting Blocker: the private DNS address, and when it was last used.
+  addColumn('users', 'dns_key', 'TEXT');
+  addColumn('users', 'dns_seen_at', 'TEXT');
 }
 
 const SCHEMA = `
@@ -133,6 +142,31 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 
 -- One-time sign-in codes sent by email.
+-- Support partners: someone the user trusts, who sees their status on a private page.
+CREATE TABLE IF NOT EXISTS partners (
+  id             TEXT PRIMARY KEY,
+  user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash     TEXT NOT NULL UNIQUE,     -- the private link's secret, hashed
+  user_name      TEXT NOT NULL,            -- how the user wants to be named to this partner
+  partner_name   TEXT NOT NULL,
+  partner_email  TEXT,                     -- for alerts; optional, given by the partner
+  accepted_at    TEXT,
+  created_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS partners_user ON partners(user_id);
+
+-- Things a partner is told about: protection turned off, a gambling payment, gone quiet.
+CREATE TABLE IF NOT EXISTS partner_events (
+  id          TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type        TEXT NOT NULL,
+  detail      TEXT,
+  ref         TEXT,                        -- e.g. the bank transaction, so it's told once
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS partner_events_user ON partner_events(user_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS partner_events_once ON partner_events(user_id, ref) WHERE ref IS NOT NULL;
+
 -- Messages sent from the app's "Contact us" form.
 CREATE TABLE IF NOT EXISTS support_messages (
   id           TEXT PRIMARY KEY,

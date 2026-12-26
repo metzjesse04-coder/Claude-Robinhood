@@ -103,7 +103,7 @@ export interface TestApp {
   newUser(): Promise<{ userId: string; headers: Record<string, string> }>;
 }
 
-export async function makeTestApp(options: { vaultMode?: 'linked_savings' | 'custodial'; autosave?: boolean; testSystem?: boolean; noEmail?: boolean; env?: Record<string, string> } = {}): Promise<TestApp> {
+export async function makeTestApp(options: { vaultMode?: 'linked_savings' | 'custodial'; autosave?: boolean; testSystem?: boolean; noEmail?: boolean; env?: Record<string, string>; dnsUpstream?: (q: Buffer) => Promise<Buffer> } = {}): Promise<TestApp> {
   const mover = new FakeMoneyMover({ testSystem: options.testSystem });
   const email = new FakeEmail();
   const bank = new FakeBank();
@@ -122,6 +122,7 @@ export async function makeTestApp(options: { vaultMode?: 'linked_savings' | 'cus
       webhookVerifier: { verify: async (_body, header) => header === 'valid' },
       apple: fakeApple,
       email: options.noEmail ? null : email,
+      dnsUpstream: options.dnsUpstream,
       now: () => clock.now,
     },
     { logger: false },

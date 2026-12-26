@@ -51,6 +51,47 @@ const GAMBLING_MERCHANTS: Array<{ label: string; pattern: RegExp }> = [
   { label: 'WOW Vegas', pattern: /\bwow ?vegas\b/ },
   { label: 'McLuck', pattern: /\bmcluck\b/ },
   { label: 'High 5 Casino', pattern: /\bhigh ?5 ?casino\b/ },
+  // Prediction markets
+  { label: 'Kalshi', pattern: /\bkalshi\b/ },
+  { label: 'Polymarket', pattern: /\bpolymarket\b/ },
+  { label: 'PredictIt', pattern: /\bpredictit\b/ },
+  { label: 'Novig', pattern: /\bnovig\b/ },
+  // Pick'em and sweepstakes sportsbooks
+  { label: 'Sleeper Picks', pattern: /\bsleeper (picks|fantasy)\b/ },
+  { label: 'Betr', pattern: /\bbetr (picks|app|inc)\b/ },
+  { label: 'ParlayPlay', pattern: /\bparlay ?play\b/ },
+  { label: 'Dabble', pattern: /\bdabble (fantasy|sports|app)\b/ },
+  { label: 'Fliff', pattern: /\bfliff\b/ },
+  { label: 'Rebet', pattern: /\brebet\b/ },
+  { label: 'Thrillzz', pattern: /\bthrillzz\b/ },
+  { label: 'Sportzino', pattern: /\bsportzino\b/ },
+  // More sportsbooks and casinos
+  { label: 'theScore Bet', pattern: /\bthe ?score ?bet\b/ },
+  { label: 'betPARX', pattern: /\bbet ?parx\b/ },
+  { label: 'Bally Bet', pattern: /\bbally ?bet\b/ },
+  { label: 'Golden Nugget Casino', pattern: /\bgolden nugget (online|casino)\b/ },
+  { label: 'Borgata Online', pattern: /\bborgata online\b/ },
+  { label: 'PokerStars', pattern: /\bpoker ?stars\b/ },
+  { label: 'WSOP', pattern: /\bwsop\b/ },
+  { label: 'Global Poker', pattern: /\bglobal ?poker\b/ },
+  // More sweepstakes casinos
+  { label: 'Fortune Coins', pattern: /\bfortune ?coins\b/ },
+  { label: 'Crown Coins', pattern: /\bcrown ?coins\b/ },
+  { label: 'Funrize', pattern: /\bfunrize\b/ },
+  { label: 'Zula Casino', pattern: /\bzula (casino|gaming)\b/ },
+  { label: 'RealPrize', pattern: /\breal ?prize\b/ },
+  { label: 'Hello Millions', pattern: /\bhello ?millions\b/ },
+  { label: 'Jackpota', pattern: /\bjackpota\b/ },
+  { label: 'Legendz', pattern: /\blegendz\b/ },
+  { label: 'NoLimitCoins', pattern: /\bno ?limit ?coins\b/ },
+  { label: 'MyPrize', pattern: /\bmy ?prize ?us\b/ },
+  { label: 'Rolling Riches', pattern: /\brolling ?riches\b/ },
+  { label: 'Dingdingding', pattern: /\bding ?ding ?ding\b/ },
+  // Offshore and crypto casinos
+  { label: 'BetUS', pattern: /\bbetus\b/ },
+  { label: 'Ignition Casino', pattern: /\bignition (casino|poker)\b/ },
+  { label: 'Roobet', pattern: /\broobet\b/ },
+  { label: 'Rollbit', pattern: /\brollbit\b/ },
 ];
 
 export function normalizeDescriptor(text: string): string {

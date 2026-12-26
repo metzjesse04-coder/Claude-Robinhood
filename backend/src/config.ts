@@ -19,6 +19,10 @@ const schema = z.object({
   PLAID_SECRET: z.string().optional(),
   PLAID_ENV: z.enum(['sandbox', 'production']).default('sandbox'),
   PLAID_WEBHOOK_URL: z.url().optional(),
+  /** This server's public address, for partner links and the Betting Blocker. */
+  PUBLIC_URL: z.url().optional(),
+  /** Where the Betting Blocker sends lookups it doesn't block (DNS over HTTPS). */
+  DNS_UPSTREAM_URL: z.url().default('https://cloudflare-dns.com/dns-query'),
   /**
    * Where saved money lives.
    *  linked_savings: the user's own savings account, linked with Plaid. Redirect

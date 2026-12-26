@@ -1,4 +1,15 @@
 import type { FastifyInstance } from 'fastify';
+import { randomBytes } from 'node:crypto';
+import { acknowledgeBankWatch, bankWatchSummary, startBankWatch } from '../services/bankwatch.js';
+import {
+  createInvite,
+  listPartners,
+  MAX_PARTNERS,
+  PartnerError,
+  publicBaseUrl,
+  removePartner,
+  reportStatus,
+} from '../services/partners.js';
 import { submitSupportMessage } from '../services/support.js';
 import { z } from 'zod';
 import { decrypt, encrypt, newId } from '../crypto.js';
@@ -71,6 +82,73 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
     // Accounts: attach Sign in with Apple or an email to this phone's account,
     // or sign back in to an existing account (a new token is then returned).
     authed.get('/v1/me', async (request) => accountSummary(ctx, request.userId));
+
+    // MARK: Bank watch, check-ins, partners, Betting Blocker
+
+    authed.get('/v1/bank-watch', async (request) => bankWatchSummary(ctx, request.userId));
+
+    authed.post('/v1/bank-watch/seen', async (request, reply) => {
+      acknowledgeBankWatch(ctx, request.userId);
+      return reply.code(204).send();
+    });
+
+    authed.post('/v1/status', async (request, reply) => {
+      const flag = z.boolean().optional();
+      const body = z
+        .object({
+          protection: z.object({ access: flag, apps: flag, blocker: flag, alerts: flag }),
+          streakDays: z.number().int().min(0).max(100_000).nullable().optional(),
+          appVersion: z.string().max(40).nullable().optional(),
+        })
+        .parse(request.body);
+      reportStatus(ctx, request.userId, body);
+      return reply.code(204).send();
+    });
+
+    const baseUrl = (request: { headers: Record<string, unknown>; hostname: string }) => {
+      const proto = String(request.headers['x-forwarded-proto'] ?? 'https').split(',')[0];
+      return publicBaseUrl(ctx, `${proto}://${request.hostname}`);
+    };
+
+    authed.get('/v1/partners', async (request) => ({ partners: listPartners(ctx, request.userId), max: MAX_PARTNERS }));
+
+    authed.post('/v1/partners', async (request, reply) => {
+      const body = z
+        .object({ yourName: z.string().trim().min(1).max(40), partnerName: z.string().trim().min(1).max(40) })
+        .parse(request.body);
+      try {
+        const invite = createInvite(ctx, request.userId, { userName: body.yourName, partnerName: body.partnerName }, baseUrl(request));
+        reply.code(201);
+        return invite;
+      } catch (err) {
+        if (err instanceof PartnerError) return reply.code(err.status).send({ error: 'partner', message: err.message });
+        throw err;
+      }
+    });
+
+    authed.delete<{ Params: { id: string } }>('/v1/partners/:id', async (request, reply) => {
+      try {
+        removePartner(ctx, request.userId, request.params.id);
+        return reply.code(204).send();
+      } catch (err) {
+        if (err instanceof PartnerError) return reply.code(err.status).send({ error: 'partner', message: err.message });
+        throw err;
+      }
+    });
+
+    /** The Betting Blocker's address for this account (made on first use). */
+    authed.get('/v1/blocker', async (request) => {
+      let row = ctx.db.prepare('SELECT dns_key, dns_seen_at FROM users WHERE id = ?').get(request.userId) as {
+        dns_key: string | null;
+        dns_seen_at: string | null;
+      };
+      if (!row.dns_key) {
+        const key = randomBytes(12).toString('hex');
+        ctx.db.prepare('UPDATE users SET dns_key = ? WHERE id = ?').run(key, request.userId);
+        row = { dns_key: key, dns_seen_at: null };
+      }
+      return { url: `${baseUrl(request)}/dns-query/${row.dns_key}`, lastUsedAt: row.dns_seen_at };
+    });
 
     authed.post('/v1/support', async (request, reply) => {
       const body = z
@@ -195,6 +273,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
 
     authed.post('/v1/plaid/exchange', async (request, reply) => {
       const { publicToken } = z.object({ publicToken: z.string().min(1) }).parse(request.body);
+      startBankWatch(ctx, request.userId);
       const { accessToken, itemId } = await ctx.bank.exchangePublicToken(publicToken);
       const id = newId('itm');
       ctx.db

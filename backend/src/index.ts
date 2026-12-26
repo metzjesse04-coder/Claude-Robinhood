@@ -9,6 +9,7 @@ import {
 } from './services/mocks.js';
 import { AppleJwtVerifier, emailSenderFrom } from './services/auth.js';
 import { advanceSweeps, startDueSweeps } from './services/autosave.js';
+import { checkQuietPhones } from './services/partners.js';
 import { PlaidBankProvider, PlaidMoneyMover, PlaidWebhookVerifier, createPlaidClient } from './services/plaid.js';
 import type { BankDataProvider, WebhookVerifier } from './services/providers.js';
 import { buildApp } from './server.js';
@@ -75,7 +76,17 @@ const timer =
       }, 60_000)
     : undefined;
 
+// Support partners: tell them when a phone stops checking in.
+const quietTimer = setInterval(() => {
+  try {
+    checkQuietPhones(ctx);
+  } catch (err) {
+    app.log.error({ err }, 'quiet check failed');
+  }
+}, 15 * 60_000);
+
 const shutdown = async () => {
+  clearInterval(quietTimer);
   if (timer) clearInterval(timer);
   if (sweepTimer) clearInterval(sweepTimer);
   await app.close();

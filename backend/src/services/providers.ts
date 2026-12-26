@@ -130,6 +130,8 @@ export interface AppContext {
   /** Null when email isn't configured: email sign-in is then hidden. */
   email: EmailSender | null;
   webhookVerifier: WebhookVerifier;
+  /** Betting Blocker upstream resolver; tests replace it. Defaults to DNS_UPSTREAM_URL. */
+  dnsUpstream?: (query: Buffer) => Promise<Buffer>;
   now: () => Date;
   log: Logger;
 }

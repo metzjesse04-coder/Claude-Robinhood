@@ -32,6 +32,9 @@ services:
       # sandbox (Plaid's fake banks) until Plaid approves production access.
       - key: PLAID_ENV
         value: sandbox
+      # This server's address, for partner links and the Betting Blocker.
+      - key: PUBLIC_URL
+        value: https://redirect-backend-ysjo.onrender.com
       # Where Plaid sends "new transactions" notices.
       - key: PLAID_WEBHOOK_URL
         value: https://redirect-backend-ysjo.onrender.com/webhooks/plaid

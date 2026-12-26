@@ -86,7 +86,7 @@ function mergeInto(ctx: AppContext, fromId: string, toId: string) {
     if (targetHasVault) {
       ctx.db.prepare('UPDATE accounts SET is_vault = 0, vault_since = NULL WHERE user_id = ?').run(fromId);
     }
-    for (const table of ['plaid_items', 'transactions', 'accounts', 'vault_activity', 'ledger_entries', 'sweeps']) {
+    for (const table of ['plaid_items', 'transactions', 'accounts', 'vault_activity', 'ledger_entries', 'sweeps', 'partners', 'partner_events', 'support_messages']) {
       ctx.db.prepare(`UPDATE OR IGNORE ${table} SET user_id = ? WHERE user_id = ?`).run(toId, fromId);
     }
     ctx.db.prepare('DELETE FROM users WHERE id = ?').run(fromId);

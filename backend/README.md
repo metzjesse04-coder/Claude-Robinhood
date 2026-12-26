@@ -144,6 +144,12 @@ sending the same key again returns the original result and never moves money twi
 | `POST /v1/auth/email/verify` | `{ email, code }`. Codes last 10 minutes, 5 tries. |
 | `POST /v1/auth/sign-out` | Stops this phone's token; the account stays. |
 | `GET/PUT /v1/me/progress` | The app's streak and saves, backed up for signed-in accounts. |
+| `GET /v1/bank-watch` | Gambling payments in linked accounts and a bet-free streak checked against them. `POST /v1/bank-watch/seen` clears "new". |
+| `POST /v1/status` | App check-in: `{ protection: { access, apps, blocker, alerts }, streakDays }`. Partners hear when protection goes off. |
+| `GET/POST /v1/partners`, `DELETE /v1/partners/:id` | Support partners (up to 3). POST `{ yourName, partnerName }` returns a private link `/p/<token>`. |
+| `GET /p/:token` | The partner's page: accept, then status, updates, email alerts. No amounts or bank details. |
+| `GET /v1/blocker` | This account's Betting Blocker address (DNS over HTTPS). |
+| `POST/GET /dns-query/:key` | The Betting Blocker resolver: betting domains get NXDOMAIN, the rest go to `DNS_UPSTREAM_URL`. Never logged. |
 | `POST /v1/support` | The app's Contact us form: `{ message, replyEmail?, appVersion? }`. 5 an hour. |
 | `GET /admin` | Password page (`ADMIN_PASSWORD`, any username): user numbers, transfers needing a look, messages. |
 | `GET /v1/summary` | Balance, held withdrawals, redirect and mirror counts, gambling spend in the last 30 days. |

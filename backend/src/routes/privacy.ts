@@ -50,6 +50,12 @@ instead. We collect as little as we can, we never sell your data, and we never s
       they come back if you change phones.</li>
 </ul>
 <ul>
+  <li><b>Betting Blocker</b>, if you turn it on: your phone asks our server to look up website names. We
+      block betting sites and pass every other lookup to Cloudflare's public resolver. We never log or store
+      which sites you look up; we only note when your blocker was last used, so a support partner can see it's on.</li>
+  <li><b>Support partners</b>, if you invite one: the names you enter, the email your partner chooses to
+      give for alerts, and your app's check-ins (which protections are on, your streak, and when you last opened
+      Redirect). Partners never see amounts, balances, your bank, or your other apps.</li>
   <li><b>Messages you send us</b> from Contact us, with the reply email you choose to give and your app
       version, so we can help.</li>
 </ul>
@@ -57,7 +63,8 @@ instead. We collect as little as we can, we never sell your data, and we never s
 <ul>
   <li><b>Bank information from Plaid.</b> When you link a bank through Plaid, we receive your accounts' names,
       last four digits, balances and transactions. We use them to show your vault balance, notice when money
-      reaches your vault, and spot gambling charges. We never see or store your bank password.
+      reaches your vault, and spot gambling payments, so we can count your bet-free days and, if you have a
+      support partner, tell them a betting payment appeared (never the amount). We never see or store your bank password.
       Plaid's own privacy policy is at <a href="https://plaid.com/legal">plaid.com/legal</a>.</li>
   <li><b>Your saves and transfers.</b> The amounts you chose to save and the status of any transfer.</li>
   <li><b>Your legal name</b>, only if you turn on automatic saving or "Move it now": banks require the account

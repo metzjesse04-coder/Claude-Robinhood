@@ -1,6 +1,7 @@
 import { decrypt } from '../crypto.js';
 import { classifyTransaction } from '../detection/gambling.js';
 import { handleGamblingCharge } from './mirror.js';
+import { recordEvent } from './partners.js';
 import type { AppContext, NormalizedTransaction } from './providers.js';
 import { getUser } from './users.js';
 import { processVaultTransactions, refreshAccounts } from './vault.js';
@@ -95,6 +96,7 @@ export async function syncItem(ctx: AppContext, itemId: string) {
 
   const user = getUser(ctx, item.user_id);
   for (const { tx, label } of candidates) {
+    recordEvent(ctx, item.user_id, 'gambling', label, `tx:${tx.transactionId}`);
     await handleGamblingCharge(ctx, user, item, tx, label);
   }
 
