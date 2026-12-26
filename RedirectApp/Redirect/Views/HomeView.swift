@@ -31,6 +31,7 @@ struct HomeView: View {
     @EnvironmentObject private var screenTime: ScreenTimeManager
     @EnvironmentObject private var vault: VaultModel
     @EnvironmentObject private var account: AccountModel
+    @EnvironmentObject private var protect: ProtectModel
     @State private var showVaultSetup = false
     @State private var showAutosaveSetup = false
     @State private var showSettings = false
@@ -42,6 +43,9 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
+                if let charge = protect.newCharges.first {
+                    NewChargeCard(charge: charge)
+                }
                 VStack(spacing: 0) {
                     if vault.vaultAccount != nil { vaultCard } else { balanceCard }
                 }
@@ -78,6 +82,7 @@ struct HomeView: View {
                 .environmentObject(screenTime)
                 .environmentObject(vault)
                 .environmentObject(account)
+                .environmentObject(protect)
         }
         .sheet(isPresented: $showStreak) { StreakView().environmentObject(model) }
         .fullScreenCover(isPresented: $showRideItOut) {
@@ -105,6 +110,12 @@ struct HomeView: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Shows your streak")
+            if let watch = protect.bankWatch, watch.watching, let days = watch.betFreeDays {
+                Label("Bank-checked: \(days) day\(days == 1 ? "" : "s") with no betting payment",
+                      systemImage: "checkmark.seal.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.mint)
+            }
             if let goal = model.goal {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {

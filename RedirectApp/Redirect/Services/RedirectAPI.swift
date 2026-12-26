@@ -127,6 +127,50 @@ struct AuthOptions: Codable {
     let email: Bool
 }
 
+/// Gambling payments found in linked bank accounts, and a bank-checked streak.
+struct BankWatch: Codable, Equatable {
+    struct Charge: Codable, Equatable, Identifiable {
+        let id: String
+        let date: String
+        let amountCents: Int
+        let merchant: String
+        let isNew: Bool
+    }
+    let watching: Bool
+    var accountsWatched: Int? = nil
+    var lastChargeDate: String? = nil
+    var betFreeSince: String? = nil
+    var betFreeDays: Int? = nil
+    var spend30dCents: Int? = nil
+    var spend365dCents: Int? = nil
+    var newCharges: Int? = nil
+    var charges: [Charge]? = nil
+}
+
+struct Partner: Codable, Equatable, Identifiable {
+    let id: String
+    let partnerName: String
+    let userName: String
+    let accepted: Bool
+    let emailAlerts: Bool
+}
+
+struct PartnerList: Codable {
+    let partners: [Partner]
+    let max: Int
+}
+
+struct PartnerInvite: Codable {
+    let id: String
+    let partnerName: String
+    let url: String
+}
+
+struct BlockerInfo: Codable {
+    let url: String
+    let lastUsedAt: String?
+}
+
 /// The result of "Move it now".
 struct MoveNowResult: Codable, Equatable {
     let amountCents: Int
@@ -267,6 +311,32 @@ actor RedirectAPI {
         try await send("POST", "/v1/transfers/redirect",
                        body: ["amountCents": cents, "idempotencyKey": idempotencyKey])
     }
+
+    // MARK: Bank watch, check-ins, partners, Betting Blocker
+
+    func bankWatch() async throws -> BankWatch { try await send("GET", "/v1/bank-watch") }
+
+    func markBankWatchSeen() async throws {
+        let _: Empty = try await send("POST", "/v1/bank-watch/seen")
+    }
+
+    func reportStatus(_ protection: [String: Bool], streakDays: Int, appVersion: String) async throws {
+        let _: Empty = try await send("POST", "/v1/status", body: [
+            "protection": protection, "streakDays": streakDays, "appVersion": appVersion,
+        ])
+    }
+
+    func partners() async throws -> PartnerList { try await send("GET", "/v1/partners") }
+
+    func invitePartner(yourName: String, partnerName: String) async throws -> PartnerInvite {
+        try await send("POST", "/v1/partners", body: ["yourName": yourName, "partnerName": partnerName])
+    }
+
+    func removePartner(id: String) async throws {
+        let _: Empty = try await send("DELETE", "/v1/partners/\(id)")
+    }
+
+    func blocker() async throws -> BlockerInfo { try await send("GET", "/v1/blocker") }
 
     // MARK: Support
 

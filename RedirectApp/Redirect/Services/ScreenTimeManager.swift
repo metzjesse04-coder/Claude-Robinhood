@@ -130,14 +130,14 @@ final class ScreenTimeManager: ObservableObject {
     // MARK: Protection checklist
 
     enum Step: String, CaseIterable, Identifiable {
-        case access, apps, sites, alerts
+        case access, apps, blocker, alerts
         var id: String { rawValue }
 
         var title: String {
             switch self {
             case .access: return "Allow Screen Time access"
             case .apps: return "Block your betting apps"
-            case .sites: return "Block betting websites"
+            case .blocker: return "Turn on the Betting Blocker"
             case .alerts: return "Turn on alerts"
             }
         }
@@ -146,7 +146,7 @@ final class ScreenTimeManager: ObservableObject {
             switch self {
             case .access: return "Redirect can't step in without it."
             case .apps: return "So opening one shows Redirect instead."
-            case .sites: return "Stops betting in Safari and in-app browsers too."
+            case .blocker: return "Stops betting apps and sites everywhere, with nothing to pick."
             case .alerts: return "The \"Save it in Redirect\" button needs them."
             }
         }
@@ -155,7 +155,7 @@ final class ScreenTimeManager: ObservableObject {
             switch self {
             case .access: return "Allow"
             case .apps: return "Choose apps"
-            case .sites: return "Turn on"
+            case .blocker: return "Set up"
             case .alerts: return "Turn on"
             }
         }
@@ -165,7 +165,7 @@ final class ScreenTimeManager: ObservableObject {
         switch step {
         case .access: return isAuthorized
         case .apps: return isAuthorized && blockedItemCount > 0
-        case .sites: return isAuthorized && strictMode
+        case .blocker: return blockerOn
         case .alerts: return alertsAllowed
         }
     }
@@ -174,13 +174,16 @@ final class ScreenTimeManager: ObservableObject {
     var fullyProtected: Bool { stepsDone == Step.allCases.count }
     var nextStep: Step? { Step.allCases.first { !isDone($0) } }
 
-    /// Does a step directly where it can. Returns false for `.apps`, which needs the picker.
+    /// Whether the Betting Blocker is on (set from ProtectModel).
+    @Published var blockerOn = false
+
+    /// Does a step directly where it can. Returns false for `.apps` (the picker)
+    /// and `.blocker` (its setup screen), which need a screen of their own.
     func complete(_ step: Step) async -> Bool {
         switch step {
         case .access: await requestAuthorization()
-        case .sites: strictMode = true
         case .alerts: await fixAlerts()
-        case .apps: return false
+        case .apps, .blocker: return false
         }
         return true
     }

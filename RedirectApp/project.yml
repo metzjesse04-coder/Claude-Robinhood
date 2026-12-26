@@ -58,6 +58,9 @@ targets:
           - group.com.jessemetz.redirect
         com.apple.developer.applesignin:
           - Default
+        # The Betting Blocker: a DNS-over-HTTPS setting the user turns on in iOS Settings.
+        com.apple.developer.networking.networkextension:
+          - dns-settings
     info:
       path: Redirect/Info.plist
       properties:

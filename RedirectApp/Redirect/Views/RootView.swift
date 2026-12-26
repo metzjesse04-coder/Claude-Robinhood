@@ -6,6 +6,7 @@ struct RootView: View {
     @EnvironmentObject private var screenTime: ScreenTimeManager
     @EnvironmentObject private var vault: VaultModel
     @EnvironmentObject private var account: AccountModel
+    @EnvironmentObject private var protect: ProtectModel
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -17,12 +18,15 @@ struct RootView: View {
             }
         }
         .fullScreenCover(isPresented: $model.showIntercept) {
-            InterceptView().environmentObject(vault).environmentObject(screenTime)
+            InterceptView().environmentObject(vault).environmentObject(screenTime).environmentObject(protect)
         }
         .task {
             await account.refresh()
             await vault.refresh()
+            await protect.refresh()
+            checkIn()
         }
+        .onReceive(protect.$blockerOn) { screenTime.blockerOn = $0 }
         // Signed-in accounts keep a backup of the streak and saves.
         .onReceive(model.$deposits.dropFirst()) { _ in account.backUp(model.progress) }
         .onReceive(model.$bestStreakDays.dropFirst()) { _ in account.backUp(model.progress) }
@@ -49,10 +53,23 @@ struct RootView: View {
             model.refreshStreak()
             model.checkPendingIntercept()
             model.checkMilestones()
-            Task { await vault.refresh() }
+            Task {
+                await vault.refresh()
+                await protect.refresh()
+                checkIn()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .redirectOpenIntercept)) { _ in
             model.checkPendingIntercept()
         }
+    }
+
+    /// Tells the server what's on, so support partners hear if protection goes off.
+    private func checkIn() {
+        guard model.hasOnboarded else { return }
+        protect.checkIn(access: screenTime.isAuthorized,
+                        apps: screenTime.isAuthorized && screenTime.blockedItemCount > 0,
+                        alerts: screenTime.alertsAllowed,
+                        streakDays: model.streakDays)
     }
 }

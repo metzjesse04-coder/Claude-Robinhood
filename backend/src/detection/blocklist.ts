@@ -59,6 +59,7 @@ export const BLOCKED_DOMAINS: readonly string[] = [
   'kalshi.com',
   'polymarket.com',
   'predictit.org',
+  'prophetx.co',
   // Sweepstakes and social casinos
   'stake.us',
   'stake.com',

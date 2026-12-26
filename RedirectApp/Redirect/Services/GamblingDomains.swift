@@ -3,8 +3,8 @@ import Foundation
 /// Gambling websites blocked by name, on top of whatever the user picks.
 ///
 /// Keep this list under 50 entries: Apple caps the number of domains in a
-/// `.specific` web content filter. For broader coverage, move to a filtering
-/// DNS service later. Review this list regularly; sites change.
+/// `.specific` web content filter. The Betting Blocker (DNS, on the server)
+/// covers far more, including apps. Review this list regularly; sites change.
 enum GamblingDomains {
     static let all: [String] = [
         // Sportsbooks
@@ -34,6 +34,25 @@ enum GamblingDomains {
         "high5casino.com",
         "rollingriches.com",
         "crowncoinscasino.com",
+        "fortunecoins.com",
+        "funrize.com",
+        "realprize.com",
+        "hellomillions.com",
+        "globalpoker.com",
+        // Prediction markets
+        "kalshi.com",
+        "polymarket.com",
+        "predictit.org",
+        "prophetx.co",
+        "novig.us",
+        // More sportsbooks and pick'em
+        "thescore.bet",
+        "betparx.com",
+        "ballybet.com",
+        "fliff.com",
+        "betr.app",
+        "dabble.com",
+        "parlayplay.io",
     ]
 }
 

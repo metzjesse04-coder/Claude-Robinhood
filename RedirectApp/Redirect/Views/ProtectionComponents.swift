@@ -140,7 +140,9 @@ struct AlertsOffCard: View {
 /// Shown on Home until everything is on, and after a save if nothing is blocked.
 struct SetupChecklist: View {
     @EnvironmentObject private var screenTime: ScreenTimeManager
+    @EnvironmentObject private var protect: ProtectModel
     @State private var showPicker = false
+    @State private var showBlocker = false
     var title = "Finish protecting this phone"
 
     var body: some View {
@@ -187,10 +189,25 @@ struct SetupChecklist: View {
         .onChange(of: showPicker) { isShowing in
             if !isShowing { screenTime.saveAndApply() }
         }
+        .sheet(isPresented: $showBlocker) {
+            NavigationStack {
+                BlockerSetupView()
+                    .background(Theme.ground.ignoresSafeArea())
+                    .foregroundStyle(Theme.ink)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { showBlocker = false } }
+                    }
+            }
+            .environmentObject(protect)
+        }
     }
 
     private func run(_ step: ScreenTimeManager.Step) async {
-        if await !screenTime.complete(step) { showPicker = true }
+        if step == .blocker {
+            showBlocker = true
+        } else if await !screenTime.complete(step) {
+            showPicker = true
+        }
     }
 }
 

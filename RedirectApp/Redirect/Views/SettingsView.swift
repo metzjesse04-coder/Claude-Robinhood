@@ -6,6 +6,7 @@ struct SettingsView: View {
     @EnvironmentObject private var screenTime: ScreenTimeManager
     @EnvironmentObject private var vault: VaultModel
     @EnvironmentObject private var account: AccountModel
+    @EnvironmentObject private var protect: ProtectModel
     @Environment(\.dismiss) private var dismiss
     @State private var showSignUp = false
     @State private var showReasons = false
@@ -171,6 +172,7 @@ struct SettingsView: View {
             return
         }
         screenTime.removeAllShields()
+        Task { await protect.forget() }
         account.forget()
         model.resetAll()
         dismiss()

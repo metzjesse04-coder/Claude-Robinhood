@@ -1,17 +1,20 @@
 import SwiftUI
 import FamilyControls
 
-/// Welcome → save your progress (optional account) → protect this phone →
-/// turn on alerts. Everything is free.
+/// Welcome → save your progress (optional account) → block betting apps →
+/// Betting Blocker → support partner (optional) → alerts. Everything is free.
 struct OnboardingView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var screenTime: ScreenTimeManager
     @EnvironmentObject private var account: AccountModel
+    @EnvironmentObject private var protect: ProtectModel
     @State private var step = 1
 
-    /// The account step only appears when the app can reach the server.
-    private var steps: [Step] { account.isAvailable ? [.welcome, .account, .block, .alerts] : [.welcome, .block, .alerts] }
-    private enum Step { case welcome, account, block, alerts }
+    /// Steps that need the server only appear when the app can reach it.
+    private var steps: [Step] {
+        account.isAvailable ? [.welcome, .account, .block, .blocker, .partner, .alerts] : [.welcome, .block, .alerts]
+    }
+    private enum Step { case welcome, account, block, blocker, partner, alerts }
     private var current: Step { steps[min(step, steps.count) - 1] }
     private func next() { withAnimation { step = min(step + 1, steps.count) } }
 
@@ -48,6 +51,8 @@ struct OnboardingView: View {
             case .welcome: WelcomeStep(next: next)
             case .account: SignUpView(onboarding: true, finish: next)
             case .block: BlockAppsStep(next: next)
+            case .blocker: BlockerSetupView(onboarding: true, done: next)
+            case .partner: PartnerStep(next: next)
             case .alerts: AlertsStep { model.completeOnboarding() }
             }
         }
@@ -62,15 +67,15 @@ private struct WelcomeStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Spacer()
-            Text("Turn the urge to bet into money you keep.")
+            Text("Quit betting. Keep the money.")
                 .font(Theme.display(34))
-            Text("When you try to open a betting app, Redirect pauses it and helps you send that money to your emergency fund instead.")
+            Text("Redirect blocks betting before it starts, and turns every urge into savings that are really yours.")
                 .foregroundStyle(Theme.muted)
             VStack(alignment: .leading, spacing: 12) {
-                WelcomePoint(icon: "lock.shield", text: "Blocks betting apps and sites on this phone")
-                WelcomePoint(icon: "arrow.uturn.right.circle", text: "Turns each urge into savings")
-                WelcomePoint(icon: "chart.line.uptrend.xyaxis", text: "Shows what your savings could grow into")
-                WelcomePoint(icon: "heart", text: "Free. No ads, no subscriptions")
+                WelcomePoint(icon: "shield.lefthalf.filled", text: "Blocks sportsbooks, prediction markets and sweepstakes casinos")
+                WelcomePoint(icon: "arrow.uturn.right.circle", text: "Turns each urge into money in your savings")
+                WelcomePoint(icon: "person.2", text: "Lets someone you trust have your back")
+                WelcomePoint(icon: "heart", text: "Free. No ads, no subscriptions, never sold")
             }
             .padding(.top, 8)
             Spacer()
@@ -163,6 +168,41 @@ private struct BlockAppsStep: View {
         .onChange(of: showPicker) { isShowing in
             if !isShowing { screenTime.saveAndApply() }
         }
+    }
+}
+
+/// Optional: invite someone to be a support partner.
+private struct PartnerStep: View {
+    @EnvironmentObject private var protect: ProtectModel
+    @State private var showInvite = false
+    let next: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Spacer()
+            Image(systemName: "person.2.circle.fill")
+                .font(.system(size: 48))
+                .foregroundStyle(Theme.accent)
+            Text("Who's in your corner?").font(Theme.display(28))
+            Text("Invite a partner, friend or sponsor. They get a private page and a heads-up if your protection is turned off, Redirect goes quiet, or a betting payment shows up. Never amounts or your bank.")
+                .foregroundStyle(Theme.muted)
+            if !protect.partners.isEmpty {
+                Label("Invite made for \(protect.partners.map(\.partnerName).joined(separator: ", "))", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accentDeep)
+            }
+            Spacer()
+            if protect.partners.isEmpty {
+                Button("Invite a partner") { showInvite = true }.buttonStyle(PrimaryButtonStyle())
+                Button("Skip for now", action: next)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .foregroundStyle(Theme.muted)
+            } else {
+                Button("Continue", action: next).buttonStyle(PrimaryButtonStyle())
+            }
+        }
+        .padding(20)
+        .sheet(isPresented: $showInvite) { InvitePartnerView().environmentObject(protect) }
     }
 }
 

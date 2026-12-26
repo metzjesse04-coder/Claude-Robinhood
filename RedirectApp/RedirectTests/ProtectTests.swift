@@ -1,0 +1,37 @@
+import XCTest
+@testable import Redirect
+
+@MainActor
+final class ProtectTests: XCTestCase {
+    func testBankWatchDecodesBothShapes() throws {
+        let off = try JSONDecoder().decode(BankWatch.self, from: Data(#"{"watching":false}"#.utf8))
+        XCTAssertFalse(off.watching)
+        XCTAssertNil(off.betFreeDays)
+
+        let on = try JSONDecoder().decode(BankWatch.self, from: Data(#"""
+        {"watching":true,"accountsWatched":2,"watchingSince":"2026-12-01T00:00:00Z","historyFrom":"2025-01-02",
+         "lastChargeDate":"2026-12-01","betFreeSince":"2026-12-02","betFreeDays":19,"spend30dCents":2500,
+         "spend365dCents":12500,"newCharges":1,
+         "charges":[{"id":"t1","date":"2026-12-01","amountCents":2500,"merchant":"DraftKings","isNew":true}]}
+        """#.utf8))
+        XCTAssertEqual(on.betFreeDays, 19)
+        XCTAssertEqual(on.charges?.first?.merchant, "DraftKings")
+    }
+
+    func testNewChargesComeFromTheBankWatch() {
+        let model = ProtectModel()
+        XCTAssertTrue(model.newCharges.isEmpty)
+        XCTAssertFalse(model.watchingBank)
+    }
+
+    func testDayTextReadsServerDates() {
+        XCTAssertFalse(ProtectModel.dayText("2026-12-01").contains("2026-12-01"))
+        XCTAssertEqual(ProtectModel.dayText("not a date"), "not a date")
+    }
+
+    func testStrictModeListStaysUnderApplesLimit() {
+        XCTAssertLessThanOrEqual(GamblingDomains.all.count, 50)
+        XCTAssertTrue(GamblingDomains.all.contains("kalshi.com"))
+        XCTAssertEqual(Set(GamblingDomains.all).count, GamblingDomains.all.count)
+    }
+}

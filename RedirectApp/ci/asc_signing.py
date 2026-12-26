@@ -36,6 +36,8 @@ REQUIRED_ENTITLEMENTS = ["com.apple.developer.family-controls", "com.apple.secur
 MAIN_APP = "com.jessemetz.redirect"
 # The main app also signs people in with Apple; this script turns it on if needed.
 SIGN_IN_WITH_APPLE = "com.apple.developer.applesignin"
+# ...and sets the Betting Blocker's DNS settings (Network Extensions, dns-settings).
+NETWORK_EXTENSIONS = "com.apple.developer.networking.networkextension"
 
 API = "https://api.appstoreconnect.apple.com/v1"
 TMP = Path(os.environ.get("RUNNER_TEMP", "/tmp"))
@@ -72,6 +74,22 @@ def ensure_sign_in_with_apple(bundle_resource_id: str) -> None:
         }
     })
     print("Sign In with Apple: turned on for the App ID")
+
+
+def ensure_network_extensions(bundle_resource_id: str) -> None:
+    """Turns on Network Extensions for the App ID (for the Betting Blocker's DNS settings)."""
+    caps = api("GET", f"/bundleIds/{bundle_resource_id}/bundleIdCapabilities")["data"]
+    if any(c["attributes"].get("capabilityType") == "NETWORK_EXTENSIONS" for c in caps):
+        print("Network Extensions: already on")
+        return
+    api("POST", "/bundleIdCapabilities", {
+        "data": {
+            "type": "bundleIdCapabilities",
+            "attributes": {"capabilityType": "NETWORK_EXTENSIONS"},
+            "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_resource_id}}},
+        }
+    })
+    print("Network Extensions: turned on for the App ID")
 
 
 def api(method: str, path: str, body: dict | None = None) -> dict:
@@ -153,6 +171,7 @@ def setup() -> None:
             raise SystemExit(f"::error::No App ID '{bundle}' in the developer account. Register it under Certificates, Identifiers & Profiles.")
         if bundle == MAIN_APP:
             ensure_sign_in_with_apple(found[0]["id"])
+            ensure_network_extensions(found[0]["id"])
         name = f"Redirect CI {run_id} {bundle}"
         profile = api("POST", "/profiles", {
             "data": {
@@ -179,6 +198,8 @@ def setup() -> None:
               f"{', '.join(e.split('.')[-1] for e in REQUIRED_ENTITLEMENTS if e in entitlements) or 'none'}")
         if bundle == MAIN_APP and SIGN_IN_WITH_APPLE not in entitlements:
             problems.append(f"{bundle} is missing Sign In with Apple (App ID → Capabilities → Sign In with Apple)")
+        if bundle == MAIN_APP and "dns-settings" not in entitlements.get(NETWORK_EXTENSIONS, []):
+            problems.append(f"{bundle} is missing Network Extensions with DNS Settings (App ID → Capabilities → Network Extensions)")
         if missing:
             problems.append(f"{bundle} is missing {', '.join(missing)}")
         elif APP_GROUP not in entitlements.get("com.apple.security.application-groups", []):
