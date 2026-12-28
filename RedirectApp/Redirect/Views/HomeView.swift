@@ -159,8 +159,8 @@ struct HomeView: View {
             if let autosave = vault.autosave, vault.autosaveOn {
                 autosaveStatus(autosave)
             } else if let awaiting = vault.vault?.awaitingTransferCents, awaiting > 0 {
-                Label("Move \(Money.format(cents: awaiting)) from checking to your vault. We'll tick it off when it arrives.",
-                      systemImage: "arrow.right.circle")
+                Label("\(Money.format(cents: awaiting)) saved, not moved to your vault yet",
+                      systemImage: "clock")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Theme.mint)
                     .padding(.top, 4)

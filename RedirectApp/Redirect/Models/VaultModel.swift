@@ -133,7 +133,7 @@ final class VaultModel: ObservableObject {
     var needsLegalName: Bool { autosave?.hasLegalName != true }
 
     /// Saves and moves the money now from the chosen checking account. Nil if it
-    /// couldn't reach the server (the caller falls back to "move it yourself").
+    /// couldn't reach the server.
     func moveNow(cents: Int, from account: BankAccount, legalName: String?) async -> MoveNowResult? {
         errorMessage = nil
         do {

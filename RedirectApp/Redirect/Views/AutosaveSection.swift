@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Step 4 of vault setup: pick the checking account to save from and agree,
 /// once, to a weekly transfer. After that, "Save it instead" needs no trip to
-/// the bank's app: every save that week moves to the vault together.
+/// one transfer per save: every save that week moves to the vault together.
 struct AutosaveSection: View {
     @EnvironmentObject private var vault: VaultModel
     @State private var selectedID: String?
@@ -46,7 +46,7 @@ struct AutosaveSection: View {
                 .confirmationDialog("Turn off automatic saving?", isPresented: $confirmOff, titleVisibility: .visible) {
                     Button("Turn off", role: .destructive) { Task { await vault.disableAutosave() } }
                 } message: {
-                    Text("Your saves will wait for you to move them yourself. Anything already on its way still arrives.")
+                    Text("New saves will move one at a time with "Move it now" instead. Anything already on its way still arrives.")
                 }
         }
     }
@@ -68,7 +68,7 @@ struct AutosaveSection: View {
     @ViewBuilder
     private var setupView: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Skip the trip to your bank's app. Once a week, everything you saved moves from your checking to your vault in one transfer.")
+            Text("Once a week, everything you saved moves from your checking to your vault in one Plaid transfer, with lower fees than one at a time.")
 
             Text("Save from").font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
             if vault.checkingAccounts.isEmpty {

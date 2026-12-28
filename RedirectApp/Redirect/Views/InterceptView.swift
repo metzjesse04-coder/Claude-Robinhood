@@ -21,8 +21,6 @@ struct InterceptView: View {
     @State private var showAutosaveSetup = false
     @State private var moveResult: MoveNowResult?
     @State private var legalName = ""
-    /// "Move it now" (true) or "I'll move it myself" (false). Remembered.
-    @AppStorage("transfer.moveNow") private var moveNowChosen = true
     /// The checking account last used for "Move it now". Remembered.
     @AppStorage("transfer.fromAccountID") private var fromAccountID = ""
 
@@ -189,10 +187,11 @@ struct InterceptView: View {
 
     // MARK: Move it now
 
-    /// Moving now applies: offered, chosen, and over the one-time minimum.
-    private var movingNow: Bool {
-        vault.canMoveNow && moveNowChosen && amount * 100 >= vault.oneTimeMinCents
-    }
+    /// Money only reaches the vault through Plaid: moved now, or in the weekly
+    /// automatic transfer when that's on. There's no "move it yourself" option.
+    private var movingNow: Bool { vault.canMoveNow }
+
+    private var belowMinimum: Bool { movingNow && amount * 100 < vault.oneTimeMinCents }
 
     private var fromAccount: BankAccount? {
         vault.checkingAccounts.first { $0.id == fromAccountID }
@@ -201,26 +200,28 @@ struct InterceptView: View {
 
     private var readyToSend: Bool {
         guard movingNow else { return true }
-        return fromAccount != nil
+        return !belowMinimum
+            && fromAccount != nil
             && (!vault.needsLegalName || legalName.trimmingCharacters(in: .whitespaces).count >= 2)
     }
 
     private var mainButtonTitle: String {
         if amount < 1 { return "Enter an amount" }
-        if vault.vaultAccount == nil { return "I'm keeping this $\(amount)" }
-        return movingNow ? "Move $\(amount) to my vault now" : "Save $\(amount) in my vault"
+        if movingNow {
+            return belowMinimum ? "Transfers start at \(Money.format(cents: vault.oneTimeMinCents))"
+                                : "Move $\(amount) to my vault"
+        }
+        if vault.vaultAccount != nil && vault.autosaveOn { return "Save $\(amount) in my vault" }
+        return "I'm keeping this $\(amount)"
     }
 
     private var moveSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("How it gets to your vault").font(.footnote.weight(.semibold)).foregroundStyle(Theme.mutedOnDark)
-            HStack(spacing: 8) {
-                choice("Move it now", selected: moveNowChosen) { moveNowChosen = true }
-                choice("I'll move it myself", selected: !moveNowChosen) { moveNowChosen = false }
-            }
+            Label("Moves to your vault with Plaid", systemImage: "lock.fill")
+                .font(.footnote.weight(.semibold)).foregroundStyle(Theme.mutedOnDark)
 
-            if moveNowChosen {
-                if amount * 100 < vault.oneTimeMinCents {
+            Group {
+                if belowMinimum {
                     Text("One-time transfers start at \(Money.format(cents: vault.oneTimeMinCents)), so fees don't eat into small saves.")
                         .font(.caption).foregroundStyle(Theme.mutedOnDark)
                 } else {
@@ -309,19 +310,6 @@ struct InterceptView: View {
         }
     }
 
-    private func choice(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .background(selected ? Theme.mint : Theme.ink, in: RoundedRectangle(cornerRadius: 10))
-                .foregroundStyle(selected ? Theme.ink : .white)
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(selected ? Theme.mint : Theme.inkBorder))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
     // MARK: Saved
 
     private func savedScreen(_ dollars: Int) -> some View {
@@ -354,22 +342,12 @@ struct InterceptView: View {
                         .font(.subheadline)
                 }
                 .card()
-            } else if let account = vault.vaultAccount {
+            } else if vault.vaultAccount != nil {
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("One more step", systemImage: "arrow.right.circle.fill")
+                    Label("Counted as kept", systemImage: "checkmark.circle.fill")
                         .font(.headline).foregroundStyle(Theme.accent)
-                    Text("Move $\(dollars) from checking to \(account.name)\(account.mask.map { " ••\($0)" } ?? "") in your bank's app. We'll tick it off when it arrives.")
+                    Text("Redirect moves money to your vault with Plaid, and transfers aren't switched on yet. This save still counts toward what you've kept from betting.")
                         .font(.subheadline)
-                    if vault.autosave?.available == true {
-                        Button {
-                            showAutosaveSetup = true
-                        } label: {
-                            Label("Do this for me every week", systemImage: "arrow.triangle.2.circlepath")
-                        }
-                        .buttonStyle(SecondaryButtonStyle())
-                        Text("Set it up once, and your saves move to your vault automatically.")
-                            .font(.caption).foregroundStyle(Theme.muted)
-                    }
                 }
                 .card()
             } else {
@@ -424,7 +402,7 @@ struct InterceptView: View {
             case "declined":
                 Label("We couldn't move it right now", systemImage: "exclamationmark.circle.fill")
                     .font(.headline).foregroundStyle(Color(red: 0.70, green: 0.33, blue: 0.04))
-                Text("\(result.message.map { "Plaid says \($0) " } ?? "")Your $\(dollars) still counts as saved. Move it from checking to your vault in your bank's app when you can, and we'll tick it off when it arrives.")
+                Text("\(result.message.map { "Plaid says \($0) " } ?? "")Nothing moved. Your $\(dollars) still counts as kept from betting. Try again when there's enough in checking, or turn on weekly automatic saving.")
                     .font(.subheadline)
             case "completed":
                 Label("In your vault", systemImage: "checkmark.circle.fill")
@@ -472,7 +450,8 @@ struct InterceptView: View {
             fromAccountID = from.id
             let name = legalName.trimmingCharacters(in: .whitespaces)
             moveResult = await vault.moveNow(cents: amount * 100, from: from, legalName: name.isEmpty ? nil : name)
-        } else {
+        } else if vault.autosaveOn {
+            // Queued for this week's automatic transfer (also Plaid).
             await vault.recordRedirect(cents: amount * 100)
         }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
