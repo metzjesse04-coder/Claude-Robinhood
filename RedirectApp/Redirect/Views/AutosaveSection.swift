@@ -46,7 +46,7 @@ struct AutosaveSection: View {
                 .confirmationDialog("Turn off automatic saving?", isPresented: $confirmOff, titleVisibility: .visible) {
                     Button("Turn off", role: .destructive) { Task { await vault.disableAutosave() } }
                 } message: {
-                    Text("New saves will move one at a time with "Move it now" instead. Anything already on its way still arrives.")
+                    Text("New saves will move one at a time, when you tap Move. Anything already on its way still arrives.")
                 }
         }
     }
