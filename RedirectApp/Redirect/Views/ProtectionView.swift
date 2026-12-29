@@ -65,6 +65,11 @@ struct ProtectionView: View {
             .onChange(of: showPicker) { isShowing in
                 if !isShowing { screenTime.saveAndApply() }
             }
+            .alert("Those apps stay blocked for 24 hours", isPresented: $screenTime.appsCoolingOffStarted) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Removing a block takes a day, so an urge has time to pass. You can keep them blocked any time before then.")
+            }
             .sheet(isPresented: $showGuide) { ProtectionGuideView() }
             .sheet(isPresented: $showBlocker) {
                 NavigationStack {
@@ -146,6 +151,7 @@ struct ProtectionView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                CoolingOffNote(thing: .apps)
                 if !showPicker { FoundAppsCard { showPicker = true } }
             }
         }

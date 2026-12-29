@@ -8,7 +8,7 @@ struct MainTabView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            HomeView(openProtection: { tab = .protection })
+            HomeView(openProtection: { tab = .protection }, openProgress: { tab = .progress })
                 .tabItem { Label("Home", systemImage: "house.fill") }
                 .tag(Tab.home)
             ProgressTab()
@@ -33,11 +33,11 @@ struct HomeView: View {
     @EnvironmentObject private var account: AccountModel
     @EnvironmentObject private var protect: ProtectModel
     @State private var showVaultSetup = false
-    @State private var showAutosaveSetup = false
     @State private var showSettings = false
     @State private var showStreak = false
     @State private var showRideItOut = false
     let openProtection: () -> Void
+    let openProgress: () -> Void
 
     var body: some View {
         ScrollView {
@@ -46,6 +46,8 @@ struct HomeView: View {
                 if let charge = protect.newCharges.first {
                     NewChargeCard(charge: charge)
                 }
+                if let out = vault.newWithdrawal { withdrawalCard(out) }
+                FutureValueHero(onOpen: openProgress)
                 VStack(spacing: 0) {
                     if vault.vaultAccount != nil { vaultCard } else { balanceCard }
                 }
@@ -74,8 +76,7 @@ struct HomeView: View {
         .background(Theme.ground.ignoresSafeArea())
         .foregroundStyle(Theme.ink)
         .refreshable { await vault.refresh() }
-        .sheet(isPresented: $showVaultSetup) { VaultSetupView().environmentObject(vault) }
-        .sheet(isPresented: $showAutosaveSetup) { VaultSetupView(scrollToAutosave: true).environmentObject(vault) }
+        .sheet(isPresented: $showVaultSetup) { VaultSetupView().environmentObject(vault).environmentObject(screenTime) }
         .sheet(isPresented: $showSettings) {
             SettingsView()
                 .environmentObject(model)
@@ -138,42 +139,39 @@ struct HomeView: View {
         }
     }
 
-    /// The real balance of the user's own savings account.
+    /// The real balance of the user's own savings account. Tap to manage it.
     private var vaultCard: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Your Redirect Vault").font(.footnote).foregroundStyle(Theme.mutedOnDark)
-                Spacer()
-                Button { showVaultSetup = true } label: {
-                    Image(systemName: "gearshape").foregroundStyle(Theme.mutedOnDark)
-                }
-                .accessibilityLabel("Vault settings")
-            }
-            Text(vault.balanceCents.map { Money.format(cents: $0) } ?? "—").font(Theme.display(40))
-                .contentTransition(.numericText())
-            if let account = vault.vaultAccount {
-                Text([[account.name, account.mask.map { "••\($0)" }].compactMap { $0 }.joined(separator: " "),
-                      balanceUpdatedText].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(Theme.mutedOnDark)
-            }
-            if let autosave = vault.autosave, vault.autosaveOn {
-                autosaveStatus(autosave)
-            } else if let awaiting = vault.vault?.awaitingTransferCents, awaiting > 0 {
-                Label("\(Money.format(cents: awaiting)) saved, not moved to your vault yet",
-                      systemImage: "clock")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.mint)
-                    .padding(.top, 4)
-                if vault.autosave?.available == true {
-                    Button { showAutosaveSetup = true } label: {
-                        Label("Have Redirect move it for you", systemImage: "arrow.triangle.2.circlepath")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 12).padding(.vertical, 8)
-                            .background(Theme.inkRaised, in: Capsule())
+            Button { showVaultSetup = true } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Your Redirect Vault").font(.footnote).foregroundStyle(Theme.mutedOnDark)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.mutedOnDark)
                     }
-                    .foregroundStyle(.white)
-                    .padding(.top, 2)
+                    Text(vault.balanceCents.map { Money.format(cents: $0) } ?? "—").font(Theme.display(40))
+                        .contentTransition(.numericText())
+                    if let account = vault.vaultAccount {
+                        Text([[account.name, account.mask.map { "••\($0)" }].compactMap { $0 }.joined(separator: " "),
+                              balanceUpdatedText].compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption).foregroundStyle(Theme.mutedOnDark)
+                    }
                 }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens your vault")
+            if let autosave = vault.autosave, vault.isReady {
+                autosaveStatus(autosave)
+            } else if vault.needsFinishing {
+                Button { showVaultSetup = true } label: {
+                    Label("Finish setting up your vault", systemImage: "arrow.right.circle.fill")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(Theme.inkRaised, in: Capsule())
+                }
+                .foregroundStyle(Theme.mint)
+                .padding(.top, 4)
             } else if let kept = vault.vault?.redirectedCents, kept > 0 {
                 Text("\(Money.format(cents: kept)) redirected so far")
                     .font(.caption).foregroundStyle(Theme.mutedOnDark)
@@ -184,6 +182,29 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(.white)
         .background(Theme.ink, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    /// Money left the vault: a kind check-in, not a telling-off.
+    private func withdrawalCard(_ out: VaultSummary.Withdrawal) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Money left your vault", systemImage: "arrow.up.right.circle.fill")
+                .font(.headline).foregroundStyle(Color(red: 0.70, green: 0.33, blue: 0.04))
+            Text("\(Money.format(cents: out.amountCents)) moved out on \(ProtectModel.dayText(out.date)). If it was planned, that's okay. If today is hard, you don't have to face it alone.")
+                .font(.subheadline)
+            HStack(spacing: 10) {
+                Button("It was planned") { Task { await vault.markWithdrawalSeen() } }
+                    .buttonStyle(SecondaryButtonStyle())
+                Button("I'm struggling") {
+                    showRideItOut = true
+                    Task { await vault.markWithdrawalSeen() }
+                }
+                    .buttonStyle(PrimaryButtonStyle())
+            }
+            Link("Talk to someone: 1-800-GAMBLER", destination: URL(string: "tel:18004262537")!)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.accent)
+        }
+        .card()
     }
 
     /// "Updated 5 min ago", from when the bank balance was last read.

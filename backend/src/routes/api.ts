@@ -9,6 +9,9 @@ import {
   publicBaseUrl,
   removePartner,
   reportStatus,
+  COOLING_OFF_NAMES,
+  type CoolingOffThing,
+  recordEvent,
 } from '../services/partners.js';
 import { submitSupportMessage } from '../services/support.js';
 import { z } from 'zod';
@@ -41,7 +44,14 @@ import {
 import type { AppContext } from '../services/providers.js';
 import { syncItem, type ItemRow } from '../services/sync.js';
 import { createUser, findUserByToken, getUser, settingsToApi } from '../services/users.js';
-import { accountToApi, listAccounts, refreshAccounts, setVaultAccount, vaultSummary } from '../services/vault.js';
+import {
+  accountToApi,
+  acknowledgeVaultWithdrawal,
+  listAccounts,
+  refreshAccounts,
+  setVaultAccount,
+  vaultSummary,
+} from '../services/vault.js';
 
 const idempotencyKey = z.string().min(8).max(100);
 
@@ -89,6 +99,20 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
 
     authed.post('/v1/bank-watch/seen', async (request, reply) => {
       acknowledgeBankWatch(ctx, request.userId);
+      return reply.code(204).send();
+    });
+
+    authed.post('/v1/vault/withdrawal-seen', async (request, reply) => {
+      acknowledgeVaultWithdrawal(ctx, request.userId);
+      return reply.code(204).send();
+    });
+
+    /** The user started a 24-hour wait to turn something off: partners hear now. */
+    authed.post('/v1/cooling-off', async (request, reply) => {
+      const { what } = z
+        .object({ what: z.enum(Object.keys(COOLING_OFF_NAMES) as [CoolingOffThing, ...CoolingOffThing[]]) })
+        .parse(request.body);
+      recordEvent(ctx, request.userId, 'cooling_off', what);
       return reply.code(204).send();
     });
 

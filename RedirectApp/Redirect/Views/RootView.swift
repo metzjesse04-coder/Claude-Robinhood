@@ -24,9 +24,13 @@ struct RootView: View {
             await account.refresh()
             await vault.refresh()
             await protect.refresh()
+            await settleCoolingOff()
             checkIn()
         }
         .onReceive(protect.$blockerOn) { screenTime.blockerOn = $0 }
+        .onChange(of: model.hasOnboarded) { done in
+            if done { Task { await PrimeTimeCheckIns.schedule(streakDays: model.streakDays, reasons: model.reasons) } }
+        }
         // Signed-in accounts keep a backup of the streak and saves.
         .onReceive(model.$deposits.dropFirst()) { _ in account.backUp(model.progress) }
         .onReceive(model.$bestStreakDays.dropFirst()) { _ in account.backUp(model.progress) }
@@ -56,12 +60,23 @@ struct RootView: View {
             Task {
                 await vault.refresh()
                 await protect.refresh()
+                await settleCoolingOff()
                 checkIn()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .redirectOpenIntercept)) { _ in
             model.checkPendingIntercept()
         }
+    }
+
+    /// Switches off anything whose 24-hour wait is over, and refreshes the
+    /// evening and weekend check-ins.
+    private func settleCoolingOff() async {
+        if screenTime.applyDueTurnOffs().contains(.transfers) {
+            await vault.disableAutosave()
+        }
+        guard model.hasOnboarded else { return }
+        await PrimeTimeCheckIns.schedule(streakDays: model.streakDays, reasons: model.reasons)
     }
 
     /// Tells the server what's on, so support partners hear if protection goes off.

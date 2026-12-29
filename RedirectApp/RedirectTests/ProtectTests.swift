@@ -35,3 +35,34 @@ final class ProtectTests: XCTestCase {
         XCTAssertEqual(Set(GamblingDomains.all).count, GamblingDomains.all.count)
     }
 }
+
+@MainActor
+final class CoolingOffTests: XCTestCase {
+    func testStrictModeTurnsOffOnlyAfter24Hours() {
+        let suite = "cooling-off-tests"
+        UserDefaults().removePersistentDomain(forName: suite)
+        let screenTime = ScreenTimeManager(store: SharedStore(defaults: UserDefaults(suiteName: suite)!))
+        screenTime.cancelTurnOff(.strict)
+        screenTime.strictMode = true
+        let start = Date()
+        screenTime.startTurnOff(.strict, now: start)
+        XCTAssertTrue(screenTime.applyDueTurnOffs(now: start.addingTimeInterval(23 * 3600)).isEmpty)
+        XCTAssertTrue(screenTime.strictMode)
+        XCTAssertEqual(screenTime.applyDueTurnOffs(now: start.addingTimeInterval(24 * 3600 + 1)), [.strict])
+        XCTAssertFalse(screenTime.strictMode)
+        XCTAssertNil(screenTime.pendingTurnOff(.strict))
+    }
+
+    func testKeepItOnCancelsTheWait() {
+        let suite = "cooling-off-tests-2"
+        UserDefaults().removePersistentDomain(forName: suite)
+        let screenTime = ScreenTimeManager(store: SharedStore(defaults: UserDefaults(suiteName: suite)!))
+        screenTime.cancelTurnOff(.downloads)
+        screenTime.blockDownloads = true
+        let start = Date()
+        screenTime.startTurnOff(.downloads, now: start)
+        screenTime.cancelTurnOff(.downloads)
+        XCTAssertTrue(screenTime.applyDueTurnOffs(now: start.addingTimeInterval(48 * 3600)).isEmpty)
+        XCTAssertTrue(screenTime.blockDownloads)
+    }
+}

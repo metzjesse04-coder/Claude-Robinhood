@@ -16,6 +16,7 @@ struct SettingsView: View {
     @State private var showStreak = false
     @State private var confirmDelete = false
     @State private var deleteError: String?
+    @State private var checkInsOn = PrimeTimeCheckIns.isOn
 
     private var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
@@ -71,20 +72,24 @@ struct SettingsView: View {
                     if !screenTime.alertsAllowed {
                         Button("Turn on notifications") { Task { await screenTime.fixAlerts() } }
                     }
+                    Toggle(isOn: $checkInsOn) {
+                        Label("Evening and weekend check-ins", systemImage: "moon.stars.fill")
+                    }
+                    .tint(Theme.accent)
+                    .onChange(of: checkInsOn) { on in
+                        PrimeTimeCheckIns.isOn = on
+                        Task { await PrimeTimeCheckIns.schedule(streakDays: model.streakDays, reasons: model.reasons) }
+                    }
                 } footer: {
-                    Text("Needed for the \"Save it in Redirect\" button on blocked apps.")
+                    Text("Notifications are needed for the \"Save it in Redirect\" button on blocked apps. Check-ins arrive just before the times urges tend to hit: 7:45 pm each evening, and 11:45 am Saturday and 12:45 pm Sunday.")
                 }
 
                 if vault.isAvailable {
                     Section {
                         Button { showVaultSetup = true } label: {
-                            row("Vault and bank accounts",
-                                value: vault.vaultAccount.map { $0.mask.map { "••\($0)" } ?? $0.name } ?? "Not set up",
+                            row("Your vault",
+                                value: vault.isReady ? "On" : (vault.vaultAccount == nil ? "Not set up" : "Finish setup"),
                                 icon: "building.columns.fill", chevron: true)
-                        }
-                        if vault.autosave?.available == true {
-                            row("Automatic saving", value: vault.autosaveOn ? "Weekly" : "Off",
-                                icon: "arrow.triangle.2.circlepath")
                         }
                     } footer: {
                         Text("Redirect sees balances and transactions through Plaid, never your bank password, and never keeps your money.")
@@ -125,7 +130,7 @@ struct SettingsView: View {
                     Button("Done") { dismiss() }.fontWeight(.semibold)
                 }
             }
-            .sheet(isPresented: $showVaultSetup) { VaultSetupView().environmentObject(vault) }
+            .sheet(isPresented: $showVaultSetup) { VaultSetupView().environmentObject(vault).environmentObject(screenTime) }
             .sheet(isPresented: $showStreak) { StreakView().environmentObject(model) }
             .sheet(isPresented: $showReasons) { ReasonsEditor().environmentObject(model) }
             .sheet(isPresented: $showGoal) { GoalEditor().environmentObject(model) }

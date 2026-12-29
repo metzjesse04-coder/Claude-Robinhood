@@ -1,139 +1,411 @@
 import SwiftUI
 
-/// Setting up a Redirect Vault: open a separate high-yield savings account,
-/// link your banks with Plaid, pick which account is the vault, and (optionally)
-/// turn on automatic saving from a checking account.
+/// The Redirect Vault, set up once in three short steps:
+///  1. link the savings account that becomes the vault,
+///  2. choose the checking account saves come from,
+///  3. approve Plaid transfers, once.
+/// After that, saving is a single tap. When it's set up, this is where the
+/// vault is managed.
 struct VaultSetupView: View {
     @EnvironmentObject private var vault: VaultModel
+    @EnvironmentObject private var screenTime: ScreenTimeManager
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("vault.openedSavings") private var openedSavings = false
-    /// Opened from "Do this for me every week": jump straight to step 4.
-    private let scrollToAutosave: Bool
 
-    init(scrollToAutosave: Bool = false) {
-        self.scrollToAutosave = scrollToAutosave
+    @State private var checkingID: String?
+    @State private var legalName = ""
+    @State private var agreed = false
+    @State private var justFinished = false
+    /// Changing the vault or the checking account from the manage screen.
+    @State private var changingVault = false
+    @State private var changingChecking = false
+    @State private var confirmTurnOff = false
+    @State private var showSavingsTips = false
+
+    private enum Stage { case linkSavings, pickVault, pickChecking, approve, done, manage }
+
+    private var stage: Stage {
+        if justFinished { return .done }
+        if vault.vaultAccount == nil || changingVault {
+            return vault.depositAccounts.isEmpty ? .linkSavings : .pickVault
+        }
+        if !vault.transfersAvailable { return .manage }
+        if vault.isReady && !changingChecking { return .manage }
+        return chosenChecking == nil ? .pickChecking : .approve
+    }
+
+    private var chosenChecking: BankAccount? {
+        vault.checkingAccounts.first { $0.id == checkingID }
+    }
+
+    private var stepNumber: Int? {
+        switch stage {
+        case .linkSavings, .pickVault: return 1
+        case .pickChecking: return 2
+        case .approve: return 3
+        case .done, .manage: return nil
+        }
     }
 
     var body: some View {
         NavigationStack {
-            ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Your vault is a savings account in your name. Redirect shows its balance and tracks what you save. It never keeps your money.")
-                        .foregroundStyle(Theme.muted)
-
-                    step(1, "Open a high-yield savings account", done: openedSavings) {
-                        Text("Use a different bank from your everyday one, so the money isn't one tap away. Look for:")
-                        bullet("FDIC-insured (or NCUA for credit unions)")
-                        bullet("A high interest rate, around 4% a year, and no monthly fees")
-                        bullet("No debit card: money can't be spent at a casino or in a betting app")
-                        Text("Most online banks let you open one in about 10 minutes. Redirect isn't paid by any bank.")
-                            .font(.caption).foregroundStyle(Theme.muted)
-                        Toggle("I have a savings account to use", isOn: $openedSavings)
-                            .font(.subheadline.weight(.semibold))
-                            .tint(Theme.accent)
+                VStack(alignment: .leading, spacing: 18) {
+                    if let stepNumber, vault.transfersAvailable { progress(stepNumber) }
+                    switch stage {
+                    case .linkSavings: linkSavings
+                    case .pickVault: pickVault
+                    case .pickChecking: pickChecking
+                    case .approve: approve
+                    case .done: done
+                    case .manage: manage
                     }
-
-                    step(2, "Link your bank accounts", done: vault.hasLinkedBank) {
-                        Text("Sign in through Plaid, which banks use to connect apps safely. Link the bank with your vault account. You can also link your everyday bank to spot betting charges.")
-                        Button {
-                            Task { await vault.linkBank() }
-                        } label: {
-                            if vault.isBusy { ProgressView().tint(.white) } else {
-                                Label(vault.hasLinkedBank ? "Link another bank" : "Link a bank", systemImage: "building.columns")
-                            }
-                        }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .disabled(vault.isBusy)
-                        Text("Redirect can see balances and transactions, never your password. Unlink any time.")
-                            .font(.caption).foregroundStyle(Theme.muted)
-                    }
-
-                    step(3, "Choose your vault", done: vault.vaultAccount != nil) {
-                        if vault.depositAccounts.isEmpty {
-                            Text("Link a bank first, then pick the savings account to use.")
-                                .foregroundStyle(Theme.muted)
-                        } else {
-                            ForEach(vault.depositAccounts) { account in
-                                accountRow(account)
-                            }
-                        }
-                    }
-
-                    if vault.vaultAccount != nil, vault.autosave?.available == true {
-                        step(4, "Save automatically", done: vault.autosaveOn) {
-                            AutosaveSection()
-                        }
-                        .id("autosave")
-                    }
-
                     if let error = vault.errorMessage {
-                        Text(error).font(.footnote).foregroundStyle(.red)
+                        Text(error).font(.footnote).foregroundStyle(Color(red: 0.70, green: 0.33, blue: 0.04))
                     }
                 }
                 .padding(20)
-            }
-            .onAppear {
-                if scrollToAutosave {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        withAnimation { proxy.scrollTo("autosave", anchor: .top) }
-                    }
-                }
-            }
+                .animation(.easeInOut(duration: 0.2), value: stepNumber)
             }
             .background(Theme.ground.ignoresSafeArea())
             .foregroundStyle(Theme.ink)
-            .navigationTitle("Set up your vault")
+            .navigationTitle(stage == .manage ? "Your vault" : "Set up your vault")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }.fontWeight(.semibold)
                 }
             }
+            .onAppear(perform: preselect)
+            .onChange(of: vault.accounts) { _ in preselect() }
         }
     }
 
-    private func accountRow(_ account: BankAccount) -> some View {
-        let chosen = account.id == vault.vaultAccount?.id
-        return Button {
-            Task { await vault.chooseVault(account) }
-        } label: {
+    /// Picks the obvious choice so most people just tap Continue.
+    private func preselect() {
+        if checkingID == nil || chosenChecking == nil {
+            checkingID = vault.fromAccount?.id
+                ?? (vault.checkingAccounts.count == 1 ? vault.checkingAccounts.first?.id : nil)
+        }
+        let savings = vault.depositAccounts.filter(\.isSavings)
+        if vault.vaultAccount == nil, !vault.isBusy, savings.count == 1, let only = savings.first {
+            Task { await vault.chooseVault(only) }
+        }
+    }
+
+    // MARK: Step 1: the savings account
+
+    private var linkSavings: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Image(systemName: "building.columns.fill")
+                .font(.system(size: 30))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 60, height: 60)
+                .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 16))
+            Text("Your vault is your own savings account").font(Theme.display(26))
+            Text("When you save instead of betting, Redirect moves that money there for you. It's in your name, it earns interest, and Redirect never holds it.")
+                .foregroundStyle(Theme.muted)
+
+            Button {
+                Task { await vault.linkBank() }
+            } label: {
+                if vault.isBusy { ProgressView().tint(.white) } else {
+                    Label("Link my savings account", systemImage: "link")
+                }
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(vault.isBusy)
+            Text("You sign in to your bank through Plaid. Redirect never sees your password.")
+                .font(.caption).foregroundStyle(Theme.muted)
+
+            DisclosureGroup(isExpanded: $showSavingsTips) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Use a different bank from your everyday one, so the money isn't one tap away. Look for:")
+                    bullet("FDIC-insured (or NCUA for credit unions)")
+                    bullet("Around 4% interest a year and no monthly fees")
+                    bullet("No debit card, so it can't be spent at a casino or in a betting app")
+                    Text("Most online banks take about 10 minutes to open. Redirect isn't paid by any bank.")
+                        .font(.caption).foregroundStyle(Theme.muted)
+                }
+                .font(.subheadline)
+                .padding(.top, 8)
+            } label: {
+                Text("Don't have a savings account yet?").font(.subheadline.weight(.semibold))
+            }
+            .tint(Theme.accent)
+            .card()
+        }
+    }
+
+    private var pickVault: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Which account is your vault?").font(Theme.display(26))
+            Text("Pick the savings account your saves should go to.").foregroundStyle(Theme.muted)
+            ForEach(vault.depositAccounts) { account in
+                accountRow(account, selected: account.id == vault.vaultAccount?.id) {
+                    Task {
+                        await vault.chooseVault(account)
+                        changingVault = false
+                    }
+                }
+            }
+            linkAnother("Link a different bank") { await vault.linkBank() }
+        }
+    }
+
+    // MARK: Step 2: where saves come from
+
+    private var pickChecking: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Where should saves come from?").font(Theme.display(26))
+            Text("Usually your everyday checking account, the one you'd bet from.")
+                .foregroundStyle(Theme.muted)
+            if vault.checkingAccounts.isEmpty {
+                Button {
+                    Task { await vault.linkBank(forAutosave: true) }
+                } label: {
+                    if vault.isBusy { ProgressView().tint(.white) } else {
+                        Label("Link my checking account", systemImage: "link")
+                    }
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(vault.isBusy)
+            } else {
+                ForEach(vault.checkingAccounts) { account in
+                    accountRow(account, selected: account.id == checkingID) { checkingID = account.id }
+                }
+                linkAnother("Link a different checking account") { await vault.linkBank(forAutosave: true) }
+            }
+            if changingChecking {
+                Button("Cancel") { changingChecking = false; checkingID = vault.fromAccount?.id }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.muted)
+            }
+        }
+    }
+
+    // MARK: Step 3: approve, once
+
+    private var approve: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Approve transfers, once").font(Theme.display(26))
+            Text("Then saving is one tap. Nothing moves unless you tap Save.")
+                .foregroundStyle(Theme.muted)
+
+            if let from = chosenChecking, let to = vault.vaultAccount {
+                VStack(spacing: 0) {
+                    route("From", from.label, icon: "creditcard")
+                    Image(systemName: "arrow.down").font(.caption.weight(.bold)).foregroundStyle(Theme.accent)
+                        .padding(.vertical, 4)
+                    route("To your vault", to.mask.map { "\(to.name) ••\($0)" } ?? to.name, icon: "building.columns")
+                }
+                .card()
+                .onTapGesture { checkingID = nil }
+
+                TextField("Your full legal name", text: $legalName)
+                    .textContentType(.name)
+                    .textInputAutocapitalization(.words)
+                    .padding(12)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border))
+                Text("Banks need the account holder's name for transfers.")
+                    .font(.caption).foregroundStyle(Theme.muted)
+
+                Toggle(isOn: $agreed) {
+                    Text(consent(from: from, to: to)).font(.caption).foregroundStyle(Theme.ink)
+                }
+                .toggleStyle(CheckboxToggleStyle())
+
+                Button {
+                    Task {
+                        if await vault.enableAutosave(from: from, legalName: legalName.trimmingCharacters(in: .whitespaces)) {
+                            agreed = false
+                            changingChecking = false
+                            justFinished = true
+                        }
+                    }
+                } label: {
+                    if vault.isBusy { ProgressView().tint(.white) } else { Text("Turn on my vault") }
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(!canApprove)
+                .opacity(canApprove || vault.isBusy ? 1 : 0.45)
+            }
+        }
+    }
+
+    private var canApprove: Bool {
+        agreed && legalName.trimmingCharacters(in: .whitespaces).count >= 2 && !vault.isBusy
+    }
+
+    private func consent(from: BankAccount, to: VaultSummary.Account) -> String {
+        let vaultLabel = to.mask.map { "\(to.name) ••\($0)" } ?? to.name
+        return "I authorize Redirect and its payments provider, Plaid, to debit my account \(from.label) for each "
+            + "amount I choose to save in the app (no more than $1,000 at a time), either right away or combined into "
+            + "one weekly transfer, and to deposit the same amount into my account \(vaultLabel). Transfers take 1–3 "
+            + "business days. I can turn this off in the app, which stops future transfers. Redirect never keeps my money."
+    }
+
+    private var done: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "checkmark")
+                .font(.system(size: 34, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 76, height: 76)
+                .background(Theme.accent, in: Circle())
+                .padding(.top, 24)
+            Text("Your vault is ready").font(Theme.display(28))
+            Text("Next time you feel an urge, choose an amount and tap Save. Redirect moves it to your vault, and you watch it grow.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Theme.muted)
+            Button("Done") { dismiss() }.buttonStyle(PrimaryButtonStyle()).padding(.top, 8)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: Manage
+
+    private var manage: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Balance").font(.footnote).foregroundStyle(Theme.muted)
+                Text(vault.balanceCents.map { Money.format(cents: $0) } ?? "—").font(Theme.display(36))
+                if let autosave = vault.autosave, vault.isReady {
+                    if autosave.inTransitCents > 0 {
+                        Label("\(Money.format(cents: autosave.inTransitCents)) on its way", systemImage: "arrow.right.circle")
+                    }
+                    if autosave.queuedCents > 0 {
+                        Label("\(Money.format(cents: autosave.queuedCents)) moves \(autosave.nextSweepText)", systemImage: "calendar")
+                    }
+                }
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Theme.accentDeep)
+            .card()
+
+            VStack(alignment: .leading, spacing: 0) {
+                manageRow("Vault", vault.vaultAccount.map { a in a.mask.map { "\(a.name) ••\($0)" } ?? a.name } ?? "—",
+                          action: "Change") { changingVault = true }
+                if vault.isReady {
+                    Divider().padding(.vertical, 10)
+                    manageRow("Saves come from", vault.autosave?.fromAccount?.label ?? "—", action: "Change") {
+                        changingChecking = true
+                        checkingID = nil
+                    }
+                }
+            }
+            .card()
+
+            if vault.isReady {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle(isOn: $vault.moveRightAway) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Move each save right away").font(.subheadline.weight(.semibold))
+                            Text(vault.moveRightAway
+                                 ? "Saves of \(Money.format(cents: vault.oneTimeMinCents)) or more move when you tap Save. Smaller ones move together each \(weekday)."
+                                 : "Everything you save moves together each \(weekday), in one transfer.")
+                                .font(.caption).foregroundStyle(Theme.muted)
+                        }
+                    }
+                    .tint(Theme.accent)
+                }
+                .card()
+
+                if vault.autosave?.canRunNow == true {
+                    Button {
+                        Task { await vault.runSweepNow() }
+                    } label: {
+                        Label("Test: run this week's transfer now", systemImage: "hammer")
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .disabled(vault.isBusy || (vault.autosave?.queuedCents ?? 0) == 0)
+                }
+
+                CoolingOffNote(thing: .transfers)
+                if screenTime.pendingTurnOff(.transfers) == nil {
+                    Button("Stop moving money", role: .destructive) { confirmTurnOff = true }
+                        .font(.footnote.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .coolingOffDialog(.transfers, isPresented: $confirmTurnOff,
+                                          title: "Stop moving money to your vault?",
+                                          detail: "Saves would only be counted, not moved. Anything already on its way still arrives.")
+                }
+            } else if !vault.transfersAvailable {
+                Text("Moving money for you is coming soon. For now, Redirect shows your vault's balance and counts every save.")
+                    .font(.footnote).foregroundStyle(Theme.muted)
+            }
+        }
+    }
+
+    private var weekday: String {
+        vault.autosave?.nextSweepDate?.formatted(.dateTime.weekday(.wide)) ?? "Friday"
+    }
+
+    // MARK: Pieces
+
+    private func progress(_ step: Int) -> some View {
+        HStack(spacing: 6) {
+            ForEach(1...3, id: \.self) { i in
+                Capsule().fill(i <= step ? Theme.accent : Theme.border).frame(height: 4)
+            }
+            Text("Step \(step) of 3").font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
+                .fixedSize()
+                .padding(.leading, 6)
+        }
+    }
+
+    private func route(_ label: String, _ value: String, icon: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).foregroundStyle(Theme.accent).frame(width: 24)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label).font(.caption).foregroundStyle(Theme.muted)
+                Text(value).font(.subheadline.weight(.semibold))
+            }
+            Spacer()
+        }
+    }
+
+    private func manageRow(_ label: String, _ value: String, action: String, perform: @escaping () -> Void) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label).font(.caption).foregroundStyle(Theme.muted)
+                Text(value).font(.subheadline.weight(.semibold))
+            }
+            Spacer()
+            Button(action, action: perform).font(.footnote.weight(.semibold)).foregroundStyle(Theme.accent)
+        }
+    }
+
+    private func accountRow(_ account: BankAccount, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(account.label).font(.subheadline.weight(.semibold))
-                    Text((account.subtype ?? account.type).capitalized + (account.currentCents.map { " · " + Money.format(cents: $0) } ?? ""))
+                    Text((account.subtype ?? account.type).capitalized
+                         + (account.currentCents.map { " · " + Money.format(cents: $0) } ?? ""))
                         .font(.caption).foregroundStyle(Theme.muted)
                 }
                 Spacer()
-                Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(chosen ? Theme.accent : Theme.border)
+                    .foregroundStyle(selected ? Theme.accent : Theme.border)
             }
             .padding(14)
-            .background(chosen ? Theme.accentSoft : Theme.card, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(chosen ? Theme.accent : Theme.border))
+            .background(selected ? Theme.accentSoft : Theme.card, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(selected ? Theme.accent : Theme.border))
         }
         .buttonStyle(.plain)
         .disabled(vault.isBusy)
     }
 
-    private func step<Content: View>(_ number: Int, _ title: String, done: Bool,
-                                     @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                ZStack {
-                    Circle().fill(done ? Theme.accent : Theme.accentSoft).frame(width: 28, height: 28)
-                    if done {
-                        Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white)
-                    } else {
-                        Text("\(number)").font(.subheadline.weight(.bold)).foregroundStyle(Theme.accentDeep)
-                    }
-                }
-                Text(title).font(.headline)
-            }
-            content().font(.subheadline)
+    private func linkAnother(_ title: String, _ link: @escaping () async -> Void) -> some View {
+        Button {
+            Task { await link() }
+        } label: {
+            Label(title, systemImage: "plus")
         }
-        .card()
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(Theme.accent)
+        .frame(minHeight: 44)
+        .disabled(vault.isBusy)
     }
 
     private func bullet(_ text: String) -> some View {
@@ -141,5 +413,24 @@ struct VaultSetupView: View {
             Text("•").foregroundStyle(Theme.accent)
             Text(text)
         }
+    }
+}
+
+/// A square checkbox with the label beside it (iOS has no built-in one).
+struct CheckboxToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
+                    .font(.title3)
+                    .foregroundStyle(configuration.isOn ? Theme.accent : Theme.muted)
+                configuration.label
+                    .multilineTextAlignment(.leading)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(configuration.isOn ? "Checked" : "Unchecked")
     }
 }

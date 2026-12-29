@@ -13,6 +13,8 @@ struct VaultSummary: Codable, Equatable {
     struct Withdrawal: Codable, Equatable {
         let amountCents: Int
         let date: String
+        /// Not yet seen in the app (missing from older servers).
+        let isNew: Bool?
     }
 
     let mode: String
@@ -318,6 +320,15 @@ actor RedirectAPI {
 
     func markBankWatchSeen() async throws {
         let _: Empty = try await send("POST", "/v1/bank-watch/seen")
+    }
+
+    func markVaultWithdrawalSeen() async throws {
+        let _: Empty = try await send("POST", "/v1/vault/withdrawal-seen")
+    }
+
+    /// A 24-hour cooling-off started: support partners hear about it now.
+    func startCoolingOff(_ what: String) async throws {
+        let _: Empty = try await send("POST", "/v1/cooling-off", body: ["what": what])
     }
 
     func reportStatus(_ protection: [String: Bool], streakDays: Int, appVersion: String) async throws {

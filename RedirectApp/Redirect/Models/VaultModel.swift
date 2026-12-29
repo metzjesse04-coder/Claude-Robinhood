@@ -127,10 +127,50 @@ final class VaultModel: ObservableObject {
         }
     }
 
-    /// Whether "Move it now" can be offered: a vault, transfers set up, weekly saving off.
-    var canMoveNow: Bool { vault?.account != nil && autosave?.available == true && !autosaveOn }
+    /// Plaid transfers are switched on for this server.
+    var transfersAvailable: Bool { autosave?.available == true }
+    /// Everything set up: a vault, a checking account to save from, and the
+    /// user's one-time approval. After this, saving is a single tap.
+    var isReady: Bool { autosaveOn }
+    /// The vault exists, transfers are offered, but setup isn't finished.
+    var needsFinishing: Bool { vault?.account != nil && transfersAvailable && !isReady }
+    /// The checking account saves come from.
+    var fromAccount: BankAccount? {
+        guard let id = autosave?.fromAccount?.id else { return nil }
+        return accounts.first { $0.id == id }
+    }
     var oneTimeMinCents: Int { autosave?.oneTimeMinCents ?? 1_000 }
-    var needsLegalName: Bool { autosave?.hasLegalName != true }
+
+    /// Each save of at least `oneTimeMinCents` moves right away; smaller ones,
+    /// or all of them if this is off, go in the weekly transfer.
+    @Published var moveRightAway: Bool = UserDefaults.standard.object(forKey: "vault.moveRightAway") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(moveRightAway, forKey: "vault.moveRightAway") }
+    }
+
+    /// Whether a save of this size moves now (true) or with the weekly transfer.
+    func movesNow(cents: Int) -> Bool { isReady && moveRightAway && cents >= oneTimeMinCents }
+
+    /// Money left the vault and the user hasn't been asked about it yet.
+    var newWithdrawal: VaultSummary.Withdrawal? {
+        guard let out = vault?.lastWithdrawal, out.isNew == true else { return nil }
+        return out
+    }
+
+    func markWithdrawalSeen() async {
+        try? await api.markVaultWithdrawalSeen()
+        if let fresh = try? await api.sync() { vault = fresh }
+    }
+
+    /// One save: moved now with Plaid, or queued for this week's Plaid transfer.
+    /// Without a ready vault, nothing is sent (the app counts it locally).
+    func save(cents: Int) async -> MoveNowResult? {
+        guard isReady else { return nil }
+        if movesNow(cents: cents), let from = fromAccount {
+            return await moveNow(cents: cents, from: from, legalName: nil)
+        }
+        await recordRedirect(cents: cents)
+        return nil
+    }
 
     /// Saves and moves the money now from the chosen checking account. Nil if it
     /// couldn't reach the server.
@@ -177,7 +217,7 @@ final class VaultModel: ObservableObject {
     }
 
     /// Must match AUTOSAVE_CONSENT_VERSION on the server; bump both when the wording changes.
-    static let autosaveConsentVersion = "2026-12-21"
+    static let autosaveConsentVersion = "2026-12-29"
 
     /// Records a redirect so it shows as "waiting to move" until the deposit lands.
     func recordRedirect(cents: Int) async {

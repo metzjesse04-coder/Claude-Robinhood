@@ -18,11 +18,8 @@ struct InterceptView: View {
     @State private var savedAmount: Int?
     @State private var showRideItOut = false
     @State private var errorMessage: String?
-    @State private var showAutosaveSetup = false
+    @State private var showVaultSetup = false
     @State private var moveResult: MoveNowResult?
-    @State private var legalName = ""
-    /// The checking account last used for "Move it now". Remembered.
-    @AppStorage("transfer.fromAccountID") private var fromAccountID = ""
 
     private let amounts = [10, 25, 50, 100]
 
@@ -131,7 +128,7 @@ struct InterceptView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.inkRaised, in: RoundedRectangle(cornerRadius: 16))
 
-            if vault.canMoveNow { moveSection }
+            if vault.vaultAccount != nil || vault.isAvailable { vaultLine }
 
             VStack(spacing: 10) {
                 Button {
@@ -142,8 +139,7 @@ struct InterceptView: View {
                     }
                 }
                 .buttonStyle(PrimaryButtonStyle(background: Theme.mint, foreground: Theme.ink))
-                .disabled(isSending || !readyToSend || amount < 1)
-                .opacity(readyToSend || isSending ? 1 : 0.5)
+                .disabled(isSending || amount < 1)
 
                 if let errorMessage {
                     Text(errorMessage).font(.footnote).foregroundStyle(Theme.warningText)
@@ -177,136 +173,56 @@ struct InterceptView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.ink.ignoresSafeArea())
         .foregroundStyle(.white)
-        .sheet(isPresented: $showAutosaveSetup) {
-            VaultSetupView(scrollToAutosave: true).environmentObject(vault)
+        .sheet(isPresented: $showVaultSetup) {
+            VaultSetupView().environmentObject(vault).environmentObject(screenTime)
         }
         .fullScreenCover(isPresented: $showRideItOut) {
             RideItOutView { dismiss() }.environmentObject(model)
         }
     }
 
-    // MARK: Move it now
+    // MARK: Where the money goes
 
-    /// Money only reaches the vault through Plaid: moved now, or in the weekly
-    /// automatic transfer when that's on. There's no "move it yourself" option.
-    private var movingNow: Bool { vault.canMoveNow }
-
-    private var belowMinimum: Bool { movingNow && amount * 100 < vault.oneTimeMinCents }
-
-    private var fromAccount: BankAccount? {
-        vault.checkingAccounts.first { $0.id == fromAccountID }
-            ?? (vault.checkingAccounts.count == 1 ? vault.checkingAccounts.first : nil)
-    }
-
-    private var readyToSend: Bool {
-        guard movingNow else { return true }
-        return !belowMinimum
-            && fromAccount != nil
-            && (!vault.needsLegalName || legalName.trimmingCharacters(in: .whitespaces).count >= 2)
-    }
+    private var cents: Int { amount * 100 }
 
     private var mainButtonTitle: String {
         if amount < 1 { return "Enter an amount" }
-        if movingNow {
-            return belowMinimum ? "Transfers start at \(Money.format(cents: vault.oneTimeMinCents))"
-                                : "Move $\(amount) to my vault"
-        }
-        if vault.vaultAccount != nil && vault.autosaveOn { return "Save $\(amount) in my vault" }
-        return "I'm keeping this $\(amount)"
+        return vault.isReady ? "Save $\(amount) to my vault" : "I'm keeping this $\(amount)"
     }
 
-    private var moveSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Moves to your vault with Plaid", systemImage: "lock.fill")
-                .font(.footnote.weight(.semibold)).foregroundStyle(Theme.mutedOnDark)
-
-            Group {
-                if belowMinimum {
-                    Text("One-time transfers start at \(Money.format(cents: vault.oneTimeMinCents)), so fees don't eat into small saves.")
-                        .font(.caption).foregroundStyle(Theme.mutedOnDark)
-                } else {
-                    fromPicker
-                    if vault.needsLegalName && fromAccount != nil {
-                        TextField("", text: $legalName,
-                                  prompt: Text("Your full legal name").foregroundColor(Theme.mutedOnDark))
-                            .textContentType(.name)
-                            .textInputAutocapitalization(.words)
-                            .padding(12)
-                            .background(Theme.inkRaised, in: RoundedRectangle(cornerRadius: 12))
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.inkBorder))
-                        Text("Banks need the account holder's name. We'll remember it.")
-                            .font(.caption).foregroundStyle(Theme.mutedOnDark)
-                    }
-                    if let from = fromAccount, let to = vault.vaultAccount {
-                        Text("By tapping Move, I authorize Redirect and its payments provider, Plaid, to move $\(amount) once from \(from.label) to \(to.name)\(to.mask.map { " ••\($0)" } ?? ""). It takes 1–3 business days. Redirect never keeps my money.")
-                            .font(.caption2).foregroundStyle(Theme.mutedOnDark)
-                    }
-                }
-            }
-
-            Button {
-                showAutosaveSetup = true
-            } label: {
-                Label("Or save automatically every week (fewer fees)", systemImage: "arrow.triangle.2.circlepath")
-                    .font(.footnote.weight(.semibold))
-            }
-            .foregroundStyle(Theme.mint)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.inkRaised, in: RoundedRectangle(cornerRadius: 16))
-    }
-
-    /// "From: Plaid Checking ••0000 ⌄", or a button to link one.
+    /// One quiet line about where the money goes; no choices to make here.
     @ViewBuilder
-    private var fromPicker: some View {
-        if vault.checkingAccounts.isEmpty {
-            Button {
-                Task { await vault.linkBank(forAutosave: true) }
-            } label: {
-                Label("Link the checking account to move it from", systemImage: "building.columns")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 46)
-                    .background(Theme.ink, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.inkBorder))
+    private var vaultLine: some View {
+        if vault.isReady, let to = vault.vaultAccount {
+            HStack(spacing: 12) {
+                Image(systemName: "building.columns.fill").foregroundStyle(Theme.mint).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Goes to \(to.mask.map { "\(to.name) ••\($0)" } ?? to.name)")
+                        .font(.subheadline.weight(.semibold))
+                    Text(vault.movesNow(cents: cents)
+                         ? "Moves now from \(vault.autosave?.fromAccount?.label ?? "your checking"), with Plaid"
+                         : "Moves \(vault.autosave?.nextSweepText ?? "this week") with your other saves, with Plaid")
+                        .font(.caption).foregroundStyle(Theme.mutedOnDark)
+                }
+                Spacer()
+            }
+            .padding(14)
+            .background(Theme.inkRaised, in: RoundedRectangle(cornerRadius: 14))
+        } else if vault.needsFinishing || (vault.vaultAccount == nil && vault.isAvailable) {
+            Button { showVaultSetup = true } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "building.columns").foregroundStyle(Theme.mint).accessibilityHidden(true)
+                    Text(vault.needsFinishing ? "Finish your vault so this money really moves"
+                                              : "Set up your vault so this becomes real savings")
+                        .font(.subheadline.weight(.semibold))
+                        .multilineTextAlignment(.leading)
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(Theme.mutedOnDark)
+                }
+                .padding(14)
+                .background(Theme.inkRaised, in: RoundedRectangle(cornerRadius: 14))
             }
             .foregroundStyle(.white)
-            .disabled(vault.isBusy)
-        } else {
-            Menu {
-                ForEach(vault.checkingAccounts) { account in
-                    Button {
-                        fromAccountID = account.id
-                    } label: {
-                        if account.id == fromAccount?.id {
-                            Label(account.label, systemImage: "checkmark")
-                        } else {
-                            Text(account.label)
-                        }
-                    }
-                }
-                Divider()
-                Button {
-                    Task { await vault.linkBank(forAutosave: true) }
-                } label: {
-                    Label("Link another checking account", systemImage: "plus")
-                }
-            } label: {
-                HStack {
-                    Text("From").foregroundStyle(Theme.mutedOnDark)
-                    Text(fromAccount?.label ?? "Choose a checking account")
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Spacer()
-                    Image(systemName: "chevron.up.chevron.down").foregroundStyle(Theme.mutedOnDark)
-                }
-                .font(.subheadline)
-                .padding(12)
-                .background(Theme.ink, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.inkBorder))
-            }
-            .accessibilityLabel("Move it from \(fromAccount?.label ?? "a checking account you choose")")
         }
     }
 
@@ -333,12 +249,11 @@ struct InterceptView: View {
 
             if let result = moveResult {
                 moveResultCard(result, dollars: dollars)
-            } else if let autosave = vault.autosave, vault.autosaveOn {
-                // Automatic saving: nothing else to do.
+            } else if let autosave = vault.autosave, vault.isReady {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("On its way", systemImage: "checkmark.circle.fill")
                         .font(.headline).foregroundStyle(Theme.accent)
-                    Text("Nothing else to do. On **\(autosave.nextSweepText)**, \(Money.format(cents: max(autosave.queuedCents, dollars * 100))) moves from \(autosave.fromAccount?.label ?? "your checking") to your vault in one transfer.")
+                    Text("Nothing else to do. On **\(autosave.nextSweepText)**, this week's saves move from \(autosave.fromAccount?.label ?? "your checking") to your vault in one transfer.")
                         .font(.subheadline)
                 }
                 .card()
@@ -346,8 +261,17 @@ struct InterceptView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Counted as kept", systemImage: "checkmark.circle.fill")
                         .font(.headline).foregroundStyle(Theme.accent)
-                    Text("Redirect moves money to your vault with Plaid, and transfers aren't switched on yet. This save still counts toward what you've kept from betting.")
-                        .font(.subheadline)
+                    if vault.needsFinishing {
+                        Text("Finish your vault and next time this money moves there for you.")
+                            .font(.subheadline)
+                        Button { showVaultSetup = true } label: {
+                            Label("Finish my vault", systemImage: "building.columns")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                    } else {
+                        Text("Moving money for you is coming soon. This save counts toward what you've kept from betting.")
+                            .font(.subheadline)
+                    }
                 }
                 .card()
             } else {
@@ -361,7 +285,7 @@ struct InterceptView: View {
                         Text("Want it to be real savings? Link a savings account and Redirect can move this money there for you.")
                             .font(.footnote).foregroundStyle(Theme.muted)
                         Button {
-                            showAutosaveSetup = true
+                            showVaultSetup = true
                         } label: {
                             Label("Set up my vault", systemImage: "building.columns")
                         }
@@ -390,8 +314,8 @@ struct InterceptView: View {
         }
         .background(Theme.ground.ignoresSafeArea())
         .foregroundStyle(Theme.ink)
-        .sheet(isPresented: $showAutosaveSetup) {
-            VaultSetupView(scrollToAutosave: true).environmentObject(vault)
+        .sheet(isPresented: $showVaultSetup) {
+            VaultSetupView().environmentObject(vault).environmentObject(screenTime)
         }
     }
 
@@ -402,7 +326,7 @@ struct InterceptView: View {
             case "declined":
                 Label("We couldn't move it right now", systemImage: "exclamationmark.circle.fill")
                     .font(.headline).foregroundStyle(Color(red: 0.70, green: 0.33, blue: 0.04))
-                Text("\(result.message.map { "Plaid says \($0) " } ?? "")Nothing moved. Your $\(dollars) still counts as kept from betting. Try again when there's enough in checking, or turn on weekly automatic saving.")
+                Text("\(result.message.map { "Plaid says \($0) " } ?? "")Nothing moved yet. Redirect will try again with this week's transfer, and your $\(dollars) already counts as kept.")
                     .font(.subheadline)
             case "completed":
                 Label("In your vault", systemImage: "checkmark.circle.fill")
@@ -415,12 +339,6 @@ struct InterceptView: View {
                 Text("$\(dollars) is moving from \(result.fromAccount.label) to your vault. It usually arrives in 1–3 business days. Nothing else to do.")
                     .font(.subheadline)
             }
-            Button {
-                showAutosaveSetup = true
-            } label: {
-                Label("Do this automatically every week", systemImage: "arrow.triangle.2.circlepath")
-            }
-            .buttonStyle(SecondaryButtonStyle())
         }
         .card()
     }
@@ -440,20 +358,14 @@ struct InterceptView: View {
         guard amount >= 1 else { return }
         customFocused = false
         // Face ID only when money actually moves; recording a save needs no extra step.
-        if movingNow {
+        if vault.movesNow(cents: cents) {
             guard await confirmWithDeviceOwner() else { return }
         }
         isSending = true
         defer { isSending = false }
-        model.redirect(cents: amount * 100)
-        if movingNow, let from = fromAccount {
-            fromAccountID = from.id
-            let name = legalName.trimmingCharacters(in: .whitespaces)
-            moveResult = await vault.moveNow(cents: amount * 100, from: from, legalName: name.isEmpty ? nil : name)
-        } else if vault.autosaveOn {
-            // Queued for this week's automatic transfer (also Plaid).
-            await vault.recordRedirect(cents: amount * 100)
-        }
+        model.redirect(cents: cents)
+        // Moves now with Plaid, or joins this week's Plaid transfer.
+        moveResult = await vault.save(cents: cents)
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { savedAmount = amount }
     }

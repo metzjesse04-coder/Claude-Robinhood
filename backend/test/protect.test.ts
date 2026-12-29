@@ -189,6 +189,43 @@ describe('support partners', () => {
     expect(page).toContain('is checking in with Redirect again');
   });
 
+  it('tells the partner when money leaves the vault, and the app checks in once', async () => {
+    const t = await makeTestApp();
+    const user = await t.newUser();
+    await t.app.inject({ method: 'POST', url: '/v1/plaid/exchange', headers: user.headers, payload: { publicToken: 'pub1' } });
+    await t.app.inject({ method: 'PUT', url: '/v1/vault/account', headers: user.headers, payload: { accountId: 'acc_savings' } });
+    const res = await t.app.inject({ method: 'POST', url: '/v1/partners', headers: user.headers, payload: { yourName: 'Sam', partnerName: 'Alex' } });
+    const path = new URL(res.json().url).pathname;
+    await accept(t, path);
+    const out = tx('v1', '2026-12-21', 'Transfer to checking', 40_000, { accountId: 'acc_savings' });
+    t.bank.pages.push({ added: [out], modified: [], removed: [], nextCursor: 'c1', hasMore: false });
+    await t.app.inject({ method: 'POST', url: '/v1/sync', headers: user.headers });
+    await new Promise((r) => setTimeout(r, 0));
+    const mails = t.email.sent.filter((m) => m.to === 'alex@example.com');
+    expect(mails.map((m) => m.text).join()).toContain("Money was moved out of Sam's savings vault.");
+    expect(mails.map((m) => m.text).join()).not.toContain('400');
+
+    const vault = async () => (await t.app.inject({ method: 'GET', url: '/v1/vault', headers: user.headers })).json();
+    expect((await vault()).lastWithdrawal).toMatchObject({ amountCents: 40_000, isNew: true });
+    t.clock.now = new Date(t.clock.now.getTime() + 1_000);
+    expect((await t.app.inject({ method: 'POST', url: '/v1/vault/withdrawal-seen', headers: user.headers })).statusCode).toBe(204);
+    expect((await vault()).lastWithdrawal).toMatchObject({ isNew: false });
+  });
+
+  it('tells the partner when a 24-hour cooling-off starts', async () => {
+    const t = await makeTestApp();
+    const { headers, path } = await invited(t);
+    await accept(t, path);
+    const post = (what: string) => t.app.inject({ method: 'POST', url: '/v1/cooling-off', headers, payload: { what } });
+    expect((await post('strict')).statusCode).toBe(204);
+    expect((await post('everything')).statusCode).toBe(400);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(t.email.sent.find((m) => m.to === 'alex@example.com')?.text).toContain(
+      'Sam asked Redirect to turn off strict mode. It switches off in 24 hours.',
+    );
+    expect((await t.app.inject({ method: 'GET', url: path })).body).toContain('turn off strict mode');
+  });
+
   it('limits partners, can remove them, and dead links show a friendly page', async () => {
     const t = await makeTestApp();
     const { headers, path } = await invited(t);

@@ -90,7 +90,7 @@ describe('redirects in linked-savings mode', () => {
     await chooseVault(headers);
     await syncWith([tx({ accountId: 'acc_savings', amountCents: 30_000, name: 'Transfer to checking', merchantName: null })]);
     expect(t.push.sent.at(-1)?.body).toMatch(/^We noticed \$300 left your vault\. Everything OK\?/);
-    expect((await vault(headers)).lastWithdrawal).toEqual({ amountCents: 30_000, date: '2026-12-21' });
+    expect((await vault(headers)).lastWithdrawal).toEqual({ amountCents: 30_000, date: '2026-12-21', isNew: true });
   });
 
   it('handles each vault transaction once and ignores ones from before the vault was set', async () => {

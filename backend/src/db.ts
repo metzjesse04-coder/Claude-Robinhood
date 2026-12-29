@@ -44,6 +44,8 @@ function migrate(db: DB) {
   // Betting Blocker: the private DNS address, and when it was last used.
   addColumn('users', 'dns_key', 'TEXT');
   addColumn('users', 'dns_seen_at', 'TEXT');
+  // Vault check-in: money that left the vault up to here has been seen.
+  addColumn('users', 'vault_out_ack_at', 'TEXT');
 }
 
 const SCHEMA = `

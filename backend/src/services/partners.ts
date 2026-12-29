@@ -38,7 +38,25 @@ export interface PartnerRow {
   created_at: string;
 }
 
-export type EventType = 'gambling' | 'protection_off' | 'protection_on' | 'quiet' | 'back' | 'joined';
+export type EventType =
+  | 'gambling'
+  | 'protection_off'
+  | 'protection_on'
+  | 'quiet'
+  | 'back'
+  | 'joined'
+  | 'vault_withdrawal'
+  | 'cooling_off';
+
+/** What a 24-hour cooling-off can switch off, in partner-facing words. */
+export const COOLING_OFF_NAMES = {
+  apps: 'some of their app blocks',
+  strict: 'strict mode',
+  downloads: 'the block on new betting apps',
+  blocker: 'the Betting Blocker',
+  transfers: 'automatic saving',
+} as const;
+export type CoolingOffThing = keyof typeof COOLING_OFF_NAMES;
 
 export class PartnerError extends Error {
   constructor(
@@ -174,6 +192,10 @@ export function eventText(name: string, type: EventType, detail: string | null):
       return `${name} is checking in with Redirect again.`;
     case 'joined':
       return `You joined as ${name}'s support partner.`;
+    case 'vault_withdrawal':
+      return `Money was moved out of ${name}'s savings vault.`;
+    case 'cooling_off':
+      return `${name} asked Redirect to turn off ${COOLING_OFF_NAMES[detail as CoolingOffThing] ?? 'some protection'}. It switches off in 24 hours.`;
   }
 }
 
@@ -182,6 +204,8 @@ export function eventAdvice(type: EventType): string {
     case 'gambling':
     case 'protection_off':
     case 'quiet':
+    case 'vault_withdrawal':
+    case 'cooling_off':
       return 'A calm, caring check-in helps more than anger. Try: "I saw an alert from Redirect. How are you doing?" Slips are common in recovery; what matters is getting back on track.';
     default:
       return '';

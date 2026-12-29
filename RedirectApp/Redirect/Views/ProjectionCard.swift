@@ -317,3 +317,155 @@ struct BetEstimatePrompt: View {
                                annualRatePercent: model.ratePercent, years: 20)
     }
 }
+
+/// "What could my money be worth?" The number that should stop someone mid-urge.
+/// On the first screen (with a weekly amount to pick) and at the top of Home.
+struct FutureValueHero: View {
+    @EnvironmentObject private var model: AppModel
+    /// The first screen passes its own weekly amount; Home uses the user's real numbers.
+    var welcomeWeekly: Binding<Double>?
+    var onOpen: (() -> Void)?
+    @State private var appeared = false
+
+    static let years = 20
+    static let savingsRate = 4.0
+    static let investedRate = 7.0
+    static let choices: [Double] = [25, 50, 100, 250]
+
+    private var isWelcome: Bool { welcomeWeekly != nil }
+    private var weekly: Double { welcomeWeekly?.wrappedValue ?? model.baselineWeekly }
+    private var principal: Double { isWelcome ? 0 : model.balance }
+    private var points: [Projection.Point] {
+        Projection.yearly(principal: principal, weekly: weekly, annualRatePercent: Self.savingsRate, years: Self.years)
+    }
+    private var total: Double { points.last?.total ?? 0 }
+    private var invested: Double {
+        Projection.futureValue(principal: principal, monthlyContribution: Projection.monthlyContribution(fromWeekly: weekly),
+                               annualRatePercent: Self.investedRate, years: Self.years)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if !isWelcome && model.needsBetEstimate {
+                Text("What could your betting money be worth?").font(.title3.bold())
+                Text("About how much did you bet in a typical week? A rough guess is fine. It stays on your phone.")
+                    .font(.subheadline).foregroundStyle(Theme.muted)
+                chips(selected: nil) { model.betEstimateWeekly = $0 }
+            } else {
+                if isWelcome {
+                    Text("How much do you bet in a typical week?")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.muted)
+                    chips(selected: weekly) { welcomeWeekly?.wrappedValue = $0 }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(isWelcome ? "Saved instead, in \(Self.years) years that's" : "Keep it up, and in \(Self.years) years you could have")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+                    Text(Money.format(appeared ? total : 0))
+                        .font(Theme.display(isWelcome ? 46 : 40))
+                        .foregroundStyle(Theme.accent)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                }
+                chart
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(caption).font(.footnote).foregroundStyle(Theme.ink)
+                    Text("Invested at \(Int(Self.investedRate))% instead, it could be about \(Money.format(invested)).")
+                        .font(.footnote).foregroundStyle(Theme.muted)
+                }
+                if let onOpen {
+                    Button(action: onOpen) {
+                        Label("See your full projection", systemImage: "chevron.right")
+                            .labelStyle(TrailingIconLabelStyle())
+                            .font(.footnote.weight(.semibold))
+                    }
+                    .foregroundStyle(Theme.accent)
+                }
+                Text("Estimates, not guaranteed. \(Int(Self.savingsRate))% is a typical high-yield savings rate.")
+                    .font(.caption2).foregroundStyle(Theme.muted)
+            }
+        }
+        .card()
+        .onAppear {
+            withAnimation(.easeOut(duration: 1.1).delay(0.15)) { appeared = true }
+        }
+        .animation(.easeInOut(duration: 0.35), value: weekly)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var caption: String {
+        let paidIn = Money.format(points.last?.contributed ?? 0)
+        let growth = Money.format(points.last?.growth ?? 0)
+        if isWelcome || model.usingBetEstimate {
+            return "That's \(Money.format(weekly)) a week you'd otherwise lose: \(paidIn) put in, plus \(growth) of interest."
+        }
+        if model.pace.weekly > 0 {
+            return "At your pace of about \(Money.format(model.pace.weekly)) a week: \(paidIn) put in, plus \(growth) of interest."
+        }
+        return "From what you've kept so far, plus \(growth) of interest."
+    }
+
+    private func chips(selected: Double?, choose: @escaping (Double) -> Void) -> some View {
+        HStack(spacing: 8) {
+            ForEach(Self.choices, id: \.self) { value in
+                let on = value == selected
+                Button { choose(value) } label: {
+                    Text(Money.format(value))
+                        .font(.headline)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .foregroundStyle(on ? .white : Theme.accentDeep)
+                        .background(on ? Theme.accent : Theme.accentSoft, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityLabel("\(Money.format(value)) a week")
+            }
+        }
+    }
+
+    private var chart: some View {
+        Chart {
+            ForEach(points) { point in
+                AreaMark(x: .value("Year", point.year), y: .value("Total", appeared ? point.total : 0),
+                         series: .value("Series", "total"), stacking: .unstacked)
+                    .foregroundStyle(LinearGradient(colors: [Theme.accent.opacity(0.35), Theme.accent.opacity(0.03)],
+                                                    startPoint: .top, endPoint: .bottom))
+                    .interpolationMethod(.monotone)
+                AreaMark(x: .value("Year", point.year), y: .value("Put in", appeared ? point.contributed : 0),
+                         series: .value("Series", "paid"), stacking: .unstacked)
+                    .foregroundStyle(Theme.contributed.opacity(0.5))
+                    .interpolationMethod(.monotone)
+                LineMark(x: .value("Year", point.year), y: .value("Total", appeared ? point.total : 0),
+                         series: .value("Series", "line"))
+                    .foregroundStyle(Theme.accent)
+                    .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .interpolationMethod(.monotone)
+            }
+        }
+        .chartXScale(domain: 0...Self.years)
+        .chartYScale(domain: 0...max(1, total * 1.05))
+        .chartXAxis {
+            AxisMarks(values: [0, Self.years / 2, Self.years]) { value in
+                let year = value.as(Int.self) ?? 0
+                AxisValueLabel(anchor: year == 0 ? .topLeading : (year == Self.years ? .topTrailing : .top)) {
+                    Text(year == 0 ? "Now" : "\(year) yrs")
+                }
+                .foregroundStyle(Theme.muted)
+            }
+        }
+        .chartYAxis(.hidden)
+        .frame(height: 130)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Text first, then the icon.
+struct TrailingIconLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.title
+            configuration.icon.font(.caption.weight(.bold))
+        }
+    }
+}

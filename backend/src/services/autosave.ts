@@ -18,7 +18,7 @@ import { getVaultAccount, type AccountRow } from './vault.js';
  */
 
 /** Shown in the app and stored with the consent, so we can prove what was agreed. */
-export const AUTOSAVE_CONSENT_VERSION = '2026-12-21';
+export const AUTOSAVE_CONSENT_VERSION = '2026-12-29';
 
 export interface SweepRow {
   id: string;
@@ -333,7 +333,7 @@ export async function moveNow(
   return {
     amountCents: input.amountCents,
     fromAccount: { id: from.id, name: from.name, mask: from.mask },
-    /** on_its_way | completed | declined (then the save waits: weekly sweep or move it yourself) */
+    /** on_its_way | completed | declined (then the save waits for the weekly transfer) */
     status: !sweep || sweep.status === 'skipped' || sweep.status === 'failed'
       ? 'declined'
       : sweep.status === 'completed'

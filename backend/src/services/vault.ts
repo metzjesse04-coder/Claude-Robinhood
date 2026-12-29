@@ -1,4 +1,5 @@
 import { decrypt } from '../crypto.js';
+import { recordEvent } from './partners.js';
 import { autosaveSummary, claimSweepDeposit } from './autosave.js';
 import type { LedgerEntry } from './ledger.js';
 import type { AppContext, BankAccount, NormalizedTransaction } from './providers.js';
@@ -138,15 +139,26 @@ function sumLedger(ctx: AppContext, userId: string, status: string): number {
 }
 
 /** What the app shows as "Your Redirect Vault". */
+/** Withdrawals from the vault this size or more tell the user's partners. */
+export const VAULT_ALERT_MIN_CENTS = 2_000;
+
+/** The user has seen the latest money out of their vault. */
+export function acknowledgeVaultWithdrawal(ctx: AppContext, userId: string) {
+  ctx.db.prepare('UPDATE users SET vault_out_ack_at = ? WHERE id = ?').run(ctx.now().toISOString(), userId);
+}
+
 export function vaultSummary(ctx: AppContext, userId: string) {
   const autosave = autosaveSummary(ctx, userId);
+  const ack = (ctx.db.prepare('SELECT vault_out_ack_at FROM users WHERE id = ?').get(userId) as
+    | { vault_out_ack_at: string | null }
+    | undefined)?.vault_out_ack_at;
   const account = getVaultAccount(ctx, userId);
   const lastOut = ctx.db
     .prepare(
-      `SELECT amount_cents, date FROM vault_activity WHERE user_id = ? AND amount_cents < 0
+      `SELECT amount_cents, date, created_at FROM vault_activity WHERE user_id = ? AND amount_cents < 0
        ORDER BY date DESC, created_at DESC LIMIT 1`,
     )
-    .get(userId) as { amount_cents: number; date: string } | undefined;
+    .get(userId) as { amount_cents: number; date: string; created_at: string } | undefined;
   return {
     mode: ctx.config.VAULT_MODE,
     account: account
@@ -158,7 +170,14 @@ export function vaultSummary(ctx: AppContext, userId: string) {
     awaitingTransferCents: sumLedger(ctx, userId, 'pending'),
     /** Redirects covered by deposits that reached the vault. */
     redirectedCents: sumLedger(ctx, userId, 'completed'),
-    lastWithdrawal: lastOut ? { amountCents: -lastOut.amount_cents, date: lastOut.date } : null,
+    lastWithdrawal: lastOut
+      ? {
+          amountCents: -lastOut.amount_cents,
+          date: lastOut.date,
+          /** Not yet seen in the app: show a gentle check-in. */
+          isNew: -lastOut.amount_cents >= VAULT_ALERT_MIN_CENTS && (!ack || lastOut.created_at > ack),
+        }
+      : null,
     autosave,
   };
 }
@@ -200,6 +219,9 @@ export async function processVaultTransactions(ctx: AppContext, user: UserRow, t
       if (matched > 0) messages.push(`${dollars(matched)} made it into your vault. That's money you kept.`);
     } else {
       withdrawals += 1;
+      if (-amountCents >= VAULT_ALERT_MIN_CENTS) {
+        recordEvent(ctx, user.id, 'vault_withdrawal', null, `vault:${tx.transactionId}`);
+      }
       messages.push(
         `We noticed ${dollars(-amountCents)} left your vault. Everything OK? If today is hard, the National Problem Gambling Helpline is open 24/7: 1-800-522-4700.`,
       );

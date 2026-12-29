@@ -50,16 +50,14 @@ struct BlockDownloadsToggle: View {
                 }
             }
             .tint(Theme.accent)
-            Text("While it's on, you can't install any new app. Turn it off here when you need one; apps you already have still update.")
+            Text("While it's on, you can't install any new app. Turning it off takes 24 hours; apps you already have still update.")
                 .font(.caption).foregroundStyle(Theme.muted)
+            CoolingOffNote(thing: .downloads)
         }
         .card()
-        .confirmationDialog("Allow app downloads again?", isPresented: $confirmTurnOff, titleVisibility: .visible) {
-            Button("Allow downloads", role: .destructive) { screenTime.blockDownloads = false }
-            Button("Keep blocking", role: .cancel) {}
-        } message: {
-            Text("Any app, including betting apps, could be downloaded again. If this is an urge, give it 15 minutes first.")
-        }
+        .coolingOffDialog(.downloads, isPresented: $confirmTurnOff,
+                          title: "Allow app downloads again?",
+                          detail: "Any app, including betting apps, could be downloaded again.")
     }
 }
 
@@ -102,14 +100,12 @@ struct StrictModeToggle: View {
             .tint(Theme.accent)
             Text("Pair it with Block app downloads so deleted betting apps can't be downloaded again.")
                 .font(.caption).foregroundStyle(Theme.muted)
+            CoolingOffNote(thing: .strict)
         }
         .card()
-        .confirmationDialog("Turn off strict mode?", isPresented: $confirmTurnOff, titleVisibility: .visible) {
-            Button("Turn off strict mode", role: .destructive) { screenTime.strictMode = false }
-            Button("Keep it on", role: .cancel) {}
-        } message: {
-            Text("Betting websites will open again in your browser.")
-        }
+        .coolingOffDialog(.strict, isPresented: $confirmTurnOff,
+                          title: "Turn off strict mode?",
+                          detail: "Betting websites will open again in your browser.")
     }
 }
 
@@ -225,5 +221,61 @@ struct ProgressBar: View {
         }
         .frame(height: 8)
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: Cooling-off
+
+/// "Turns off in 23 hours · Keep it on", under a protection that's waiting.
+struct CoolingOffNote: View {
+    @EnvironmentObject private var screenTime: ScreenTimeManager
+    let thing: CoolingOffThing
+    var onDark = false
+
+    var body: some View {
+        if let pending = screenTime.pendingTurnOff(thing) {
+            HStack(spacing: 10) {
+                Image(systemName: "hourglass").foregroundStyle(.orange).accessibilityHidden(true)
+                Text(thing == .apps ? "Removed apps unblock \(Self.when(pending.dueAt))"
+                                    : "Turns off \(Self.when(pending.dueAt))")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(onDark ? .white : Theme.ink)
+                Spacer()
+                Button("Keep it on") { screenTime.cancelTurnOff(thing) }
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(onDark ? Theme.mint : Theme.accent)
+            }
+            .padding(10)
+            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
+    static func when(_ date: Date) -> String {
+        let hours = max(1, Int((date.timeIntervalSinceNow / 3600).rounded(.up)))
+        return hours <= 1 ? "within the hour" : "in \(hours) hours"
+    }
+}
+
+extension View {
+    /// Asks before starting a 24-hour wait to switch a protection off.
+    func coolingOffDialog(_ thing: CoolingOffThing, isPresented: Binding<Bool>, title: String, detail: String) -> some View {
+        modifier(CoolingOffDialog(thing: thing, isPresented: isPresented, title: title, detail: detail))
+    }
+}
+
+private struct CoolingOffDialog: ViewModifier {
+    @EnvironmentObject private var screenTime: ScreenTimeManager
+    let thing: CoolingOffThing
+    @Binding var isPresented: Bool
+    let title: String
+    let detail: String
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(title, isPresented: $isPresented, titleVisibility: .visible) {
+            Button("Turn off in 24 hours", role: .destructive) { screenTime.startTurnOff(thing) }
+            Button("Keep it on", role: .cancel) {}
+        } message: {
+            Text("\(detail) To give an urge time to pass, it stays on for 24 hours first. If you have a support partner, they'll be told.")
+        }
     }
 }

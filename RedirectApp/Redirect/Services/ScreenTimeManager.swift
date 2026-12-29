@@ -35,10 +35,19 @@ final class ScreenTimeManager: ObservableObject {
         }
     }
 
+    /// Protections waiting out their 24 hours before they switch off.
+    @Published private(set) var pendingTurnOffs: [PendingTurnOff] = []
+    /// Set when removing app blocks starts a cooling-off, so the app can explain.
+    @Published var appsCoolingOffStarted = false
+
     init(store: SharedStore = .shared) {
         self.store = store
         self.strictMode = store.strictMode
         self.blockDownloads = store.blockDownloads
+        if let data = UserDefaults.standard.data(forKey: Self.pendingKey),
+           let saved = try? JSONDecoder().decode([PendingTurnOff].self, from: data) {
+            pendingTurnOffs = saved
+        }
         if let data = store.selectionData,
            let saved = try? JSONDecoder().decode(FamilyActivitySelection.self, from: data) {
             selection = saved
@@ -85,11 +94,119 @@ final class ScreenTimeManager: ObservableObject {
         refreshStatus()
     }
 
-    /// Saves the picker's selection and applies the shields.
+    /// Saves the picker's selection and applies the shields. Adding blocks is
+    /// instant; removing any waits 24 hours (everything stays blocked meanwhile).
     func saveAndApply() {
+        let previous = store.selectionData.flatMap { try? JSONDecoder().decode(FamilyActivitySelection.self, from: $0) }
+        if let previous, isAuthorized, Self.removesBlocks(from: previous, to: selection) {
+            UserDefaults.standard.set(try? JSONEncoder().encode(selection), forKey: Self.pendingAppsKey)
+            selection = Self.union(previous, selection)
+            if pendingTurnOff(.apps) == nil {
+                startTurnOff(.apps)
+                appsCoolingOffStarted = true
+            }
+        } else if pendingTurnOff(.apps) != nil,
+                  let data = UserDefaults.standard.data(forKey: Self.pendingAppsKey),
+                  let later = try? JSONDecoder().decode(FamilyActivitySelection.self, from: data) {
+            // Blocks added during the wait stay after it.
+            UserDefaults.standard.set(try? JSONEncoder().encode(Self.union(later, Self.added(from: previous, to: selection))),
+                                      forKey: Self.pendingAppsKey)
+        }
         store.selectionData = try? JSONEncoder().encode(selection)
         applyShields()
         updateProtectionReminder()
+    }
+
+    static func removesBlocks(from old: FamilyActivitySelection, to new: FamilyActivitySelection) -> Bool {
+        !old.applicationTokens.isSubset(of: new.applicationTokens)
+            || !old.categoryTokens.isSubset(of: new.categoryTokens)
+            || !old.webDomainTokens.isSubset(of: new.webDomainTokens)
+    }
+
+    private static func union(_ a: FamilyActivitySelection, _ b: FamilyActivitySelection) -> FamilyActivitySelection {
+        var merged = a
+        merged.applicationTokens.formUnion(b.applicationTokens)
+        merged.categoryTokens.formUnion(b.categoryTokens)
+        merged.webDomainTokens.formUnion(b.webDomainTokens)
+        return merged
+    }
+
+    private static func added(from old: FamilyActivitySelection?, to new: FamilyActivitySelection) -> FamilyActivitySelection {
+        guard let old else { return new }
+        var extra = FamilyActivitySelection()
+        extra.applicationTokens = new.applicationTokens.subtracting(old.applicationTokens)
+        extra.categoryTokens = new.categoryTokens.subtracting(old.categoryTokens)
+        extra.webDomainTokens = new.webDomainTokens.subtracting(old.webDomainTokens)
+        return extra
+    }
+
+    // MARK: Cooling-off
+
+    static let coolingOff: TimeInterval = 24 * 60 * 60
+    private static let pendingKey = "coolingOff.pending"
+    private static let pendingAppsKey = "coolingOff.apps"
+
+    func pendingTurnOff(_ thing: CoolingOffThing) -> PendingTurnOff? {
+        pendingTurnOffs.first { $0.thing == thing }
+    }
+
+    /// Starts the 24-hour wait. Support partners hear about it now.
+    func startTurnOff(_ thing: CoolingOffThing, now: Date = Date()) {
+        guard pendingTurnOff(thing) == nil else { return }
+        let change = PendingTurnOff(thing: thing, dueAt: now.addingTimeInterval(Self.coolingOff))
+        pendingTurnOffs.append(change)
+        savePending()
+
+        let content = UNMutableNotificationContent()
+        content.title = "Your 24 hours are up"
+        content.body = "Open Redirect and \(thing.name) switches off, unless you'd rather keep it."
+        content.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(
+            identifier: "cooling-off-\(thing.rawValue)", content: content,
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: Self.coolingOff, repeats: false)))
+
+        if RedirectAPI.isConfigured {
+            Task { try? await RedirectAPI.shared.startCoolingOff(thing.rawValue) }
+        }
+    }
+
+    /// "Keep it on": cancels the wait.
+    func cancelTurnOff(_ thing: CoolingOffThing) {
+        pendingTurnOffs.removeAll { $0.thing == thing }
+        savePending()
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["cooling-off-\(thing.rawValue)"])
+        if thing == .apps { UserDefaults.standard.removeObject(forKey: Self.pendingAppsKey) }
+    }
+
+    /// Switches off whatever has waited its 24 hours. Returns what it switched
+    /// off; the caller handles `.transfers`, which lives on the server.
+    @discardableResult
+    func applyDueTurnOffs(now: Date = Date()) -> [CoolingOffThing] {
+        let due = pendingTurnOffs.filter { $0.dueAt <= now }.map(\.thing)
+        guard !due.isEmpty else { return [] }
+        for thing in due {
+            switch thing {
+            case .strict: strictMode = false
+            case .downloads: blockDownloads = false
+            case .apps:
+                if let data = UserDefaults.standard.data(forKey: Self.pendingAppsKey),
+                   let later = try? JSONDecoder().decode(FamilyActivitySelection.self, from: data) {
+                    selection = later
+                    store.selectionData = data
+                    applyShields()
+                    updateProtectionReminder()
+                }
+                UserDefaults.standard.removeObject(forKey: Self.pendingAppsKey)
+            case .transfers: break
+            }
+        }
+        pendingTurnOffs.removeAll { due.contains($0.thing) }
+        savePending()
+        return due
+    }
+
+    private func savePending() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(pendingTurnOffs), forKey: Self.pendingKey)
     }
 
     func applyShields() {
@@ -208,8 +325,31 @@ final class ScreenTimeManager: ObservableObject {
                                          trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false)))
     }
 
-    /// Removes every block. Should sit behind a cooling-off period in the real app.
+    /// Removes every block (only when the user deletes their data).
     func removeAllShields() {
         settings.clearAllSettings()
+        pendingTurnOffs = []
+        savePending()
+        UserDefaults.standard.removeObject(forKey: Self.pendingAppsKey)
     }
+}
+
+/// Things that take 24 hours to switch off, so an urge can pass first.
+enum CoolingOffThing: String, Codable, CaseIterable {
+    case apps, strict, downloads, transfers
+
+    /// As in "… switches off".
+    var name: String {
+        switch self {
+        case .apps: return "the app blocks you removed"
+        case .strict: return "strict mode"
+        case .downloads: return "the block on app downloads"
+        case .transfers: return "automatic saving"
+        }
+    }
+}
+
+struct PendingTurnOff: Codable, Equatable {
+    let thing: CoolingOffThing
+    let dueAt: Date
 }

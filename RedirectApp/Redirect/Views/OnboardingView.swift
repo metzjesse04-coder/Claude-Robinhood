@@ -62,26 +62,34 @@ struct OnboardingView: View {
 }
 
 private struct WelcomeStep: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var weekly = 50.0
     let next: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Spacer()
-            Text("Quit betting. Keep the money.")
-                .font(Theme.display(34))
-            Text("Redirect blocks betting before it starts, and turns every urge into savings that are really yours.")
-                .foregroundStyle(Theme.muted)
-            VStack(alignment: .leading, spacing: 12) {
-                WelcomePoint(icon: "shield.lefthalf.filled", text: "Blocks sportsbooks, prediction markets and sweepstakes casinos")
-                WelcomePoint(icon: "arrow.uturn.right.circle", text: "Turns each urge into money in your savings")
-                WelcomePoint(icon: "person.2", text: "Lets someone you trust have your back")
-                WelcomePoint(icon: "heart", text: "Free. No ads, no subscriptions, never sold")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("What could your betting money be worth?")
+                    .font(Theme.display(30))
+                    .padding(.top, 20)
+                FutureValueHero(welcomeWeekly: $weekly)
+                Text("Redirect blocks betting before it starts and moves that money into savings in your name.")
+                    .font(.subheadline).foregroundStyle(Theme.muted)
+                VStack(alignment: .leading, spacing: 12) {
+                    WelcomePoint(icon: "shield.lefthalf.filled", text: "Blocks sportsbooks, prediction markets and sweepstakes casinos")
+                    WelcomePoint(icon: "person.2", text: "Lets someone you trust have your back")
+                    WelcomePoint(icon: "heart", text: "Free. No ads, no subscriptions, never sold")
+                }
+                Button("Start saving instead") {
+                    model.betEstimateWeekly = weekly
+                    next()
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .padding(.top, 4)
             }
-            .padding(.top, 8)
-            Spacer()
-            Button("Get started", action: next).buttonStyle(PrimaryButtonStyle())
+            .padding(20)
         }
-        .padding(20)
+        .onAppear { if let saved = model.betEstimateWeekly { weekly = saved } }
     }
 }
 
