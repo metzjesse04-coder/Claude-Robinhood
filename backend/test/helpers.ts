@@ -110,7 +110,15 @@ export async function makeTestApp(options: { vaultMode?: 'linked_savings' | 'cus
   const push = new FakePush();
   const clock = { now: new Date('2026-12-21T12:00:00Z') };
   const vaultMode = options.vaultMode ?? 'linked_savings';
-  const config = loadConfig({ ENCRYPTION_KEY: 'ab'.repeat(32), DATABASE_PATH: ':memory:', VAULT_MODE: vaultMode, ...options.env });
+  const config = loadConfig({
+    ENCRYPTION_KEY: 'ab'.repeat(32),
+    DATABASE_PATH: ':memory:',
+    VAULT_MODE: vaultMode,
+    // The older weekly schedule and $10 minimum keep these tests' dates simple.
+    SWEEP_EVERY: 'week',
+    ONE_TIME_MIN_CENTS: '1000',
+    ...options.env,
+  });
   const { app, ctx } = await buildApp(
     {
       db: openDb(':memory:'),

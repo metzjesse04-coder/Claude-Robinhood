@@ -37,13 +37,18 @@ const schema = z.object({
    * holds the money either way.
    */
   TRANSFER_PROVIDER: z.enum(['none', 'plaid']).default('none'),
+  /**
+   * How often leftover saves are swept (ones whose instant transfer was
+   * declined): every day, or weekly on SWEEP_WEEKDAY.
+   */
+  SWEEP_EVERY: z.enum(['day', 'week']).default('day'),
   /** When the weekly sweep runs: day (0 = Sunday … 6 = Saturday) and hour, in UTC. */
   SWEEP_WEEKDAY: z.coerce.number().int().min(0).max(6).default(5),
   SWEEP_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(15),
   /** Most one sweep moves; anything above waits for the next week. */
   SWEEP_MAX_CENTS: z.coerce.number().int().positive().default(100_000),
-  /** Smallest one-time "Move it now" transfer; smaller saves wait for the weekly sweep. */
-  ONE_TIME_MIN_CENTS: z.coerce.number().int().min(100).default(1_000),
+  /** Smallest instant transfer; smaller saves wait for the next sweep. */
+  ONE_TIME_MIN_CENTS: z.coerce.number().int().min(100).default(100),
   /** Sign in with Apple: tokens must be issued for this app. */
   APPLE_BUNDLE_ID: z.string().default('com.jessemetz.redirect'),
   /** Email sign-in codes are sent with Resend (resend.com). Unset = email sign-in hidden. */

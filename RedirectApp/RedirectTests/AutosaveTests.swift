@@ -34,7 +34,7 @@ final class AutosaveTests: XCTestCase {
 
     func testConsentVersionMatchesServer() {
         // Bump both together: backend/src/services/autosave.ts AUTOSAVE_CONSENT_VERSION.
-        XCTAssertEqual(VaultModel.autosaveConsentVersion, "2026-12-29")
+        XCTAssertEqual(VaultModel.autosaveConsentVersion, "2026-12-30")
     }
 }
 

@@ -154,25 +154,35 @@ export class PlaidMoneyMover implements MoneyMover {
     }
   }
 
+  /** Pulls from checking by same-day ACH: the fastest way to take money from a bank. */
   startDebit(req: MoveRequest) {
-    return this.start(req, TransferType.Debit, ACHClass.Web);
+    return this.start(req, TransferType.Debit, TransferNetwork.SameDayAch, ACHClass.Web);
   }
 
-  startCredit(req: MoveRequest) {
-    return this.start(req, TransferType.Credit, ACHClass.Ppd);
+  /** Pushes to the vault in real time (RTP) when the bank takes it; else same-day ACH. */
+  async startCredit(req: MoveRequest) {
+    const rtp = await this.client
+      .transferCapabilitiesGet({ access_token: req.accessToken, account_id: req.accountId })
+      .then((r) => r.data.institution_supported_networks?.rtp?.credit === true)
+      .catch(() => false);
+    if (rtp) {
+      const result = await this.start(req, TransferType.Credit, TransferNetwork.Rtp);
+      if (!result.declined) return result;
+    }
+    return this.start(req, TransferType.Credit, TransferNetwork.SameDayAch, ACHClass.Ppd);
   }
 
-  private async start(req: MoveRequest, type: TransferType, achClass: ACHClass) {
+  private async start(req: MoveRequest, type: TransferType, network: TransferNetwork, achClass?: ACHClass) {
     const amount = (req.amountCents / 100).toFixed(2);
     const auth = await this.client.transferAuthorizationCreate({
       access_token: req.accessToken,
       account_id: req.accountId,
       type,
-      network: TransferNetwork.Ach,
+      network,
       amount,
-      ach_class: achClass,
+      ...(achClass ? { ach_class: achClass } : {}),
       user: { legal_name: req.legalName || 'Redirect user' },
-      idempotency_key: req.idempotencyKey.slice(0, 50),
+      idempotency_key: `${req.idempotencyKey.slice(0, 44)}:${network === TransferNetwork.Rtp ? 'rtp' : 'ach'}`,
     });
     const { authorization } = auth.data;
     if (authorization.decision !== 'approved') {

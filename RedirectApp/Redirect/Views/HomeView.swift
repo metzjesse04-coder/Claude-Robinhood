@@ -51,13 +51,10 @@ struct HomeView: View {
                 VStack(spacing: 0) {
                     if vault.vaultAccount != nil { vaultCard } else { balanceCard }
                 }
-                VStack(spacing: 10) {
-                    urgeButton
-                    Button { showRideItOut = true } label: {
-                        Label("Ride out an urge", systemImage: "wind")
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
+                Button { showRideItOut = true } label: {
+                    Label("Ride out an urge", systemImage: "wind")
                 }
+                .buttonStyle(SecondaryButtonStyle())
                 if screenTime.fullyProtected {
                     protectionStatus
                 } else {
@@ -72,6 +69,14 @@ struct HomeView: View {
                 #endif
             }
             .padding(20)
+        }
+        // The urge button is always one tap away, never below the fold.
+        .safeAreaInset(edge: .bottom) {
+            urgeButton
+                .padding(.horizontal, 20)
+                .padding(.top, 10)
+                .padding(.bottom, 8)
+                .background(Theme.ground.shadow(.drop(color: .black.opacity(0.06), radius: 8, y: -4)))
         }
         .background(Theme.ground.ignoresSafeArea())
         .foregroundStyle(Theme.ink)

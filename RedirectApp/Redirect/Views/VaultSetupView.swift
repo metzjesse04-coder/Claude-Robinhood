@@ -239,9 +239,10 @@ struct VaultSetupView: View {
     private func consent(from: BankAccount, to: VaultSummary.Account) -> String {
         let vaultLabel = to.mask.map { "\(to.name) ••\($0)" } ?? to.name
         return "I authorize Redirect and its payments provider, Plaid, to debit my account \(from.label) for each "
-            + "amount I choose to save in the app (no more than $1,000 at a time), either right away or combined into "
-            + "one weekly transfer, and to deposit the same amount into my account \(vaultLabel). Transfers take 1–3 "
-            + "business days. I can turn this off in the app, which stops future transfers. Redirect never keeps my money."
+            + "amount I choose to save in the app (no more than $1,000 at a time), right away when I tap Save, and to "
+            + "deposit the same amount into my account \(vaultLabel). If a transfer can't go through, Redirect may try "
+            + "again once a day. Most arrive the same business day. I can turn this off in the app, which stops future "
+            + "transfers. Redirect never keeps my money."
     }
 
     private var done: some View {
@@ -295,19 +296,11 @@ struct VaultSetupView: View {
             .card()
 
             if vault.isReady {
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle(isOn: $vault.moveRightAway) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Move each save right away").font(.subheadline.weight(.semibold))
-                            Text(vault.moveRightAway
-                                 ? "Saves of \(Money.format(cents: vault.oneTimeMinCents)) or more move when you tap Save. Smaller ones move together each \(weekday)."
-                                 : "Everything you save moves together each \(weekday), in one transfer.")
-                                .font(.caption).foregroundStyle(Theme.muted)
-                        }
-                    }
-                    .tint(Theme.accent)
-                }
-                .card()
+                Label("Every save moves the moment you tap Save, on the fastest transfer your banks support.",
+                      systemImage: "bolt.fill")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.accentDeep)
+                    .card()
 
                 if vault.autosave?.canRunNow == true {
                     Button {
@@ -333,10 +326,6 @@ struct VaultSetupView: View {
                     .font(.footnote).foregroundStyle(Theme.muted)
             }
         }
-    }
-
-    private var weekday: String {
-        vault.autosave?.nextSweepDate?.formatted(.dateTime.weekday(.wide)) ?? "Friday"
     }
 
     // MARK: Pieces

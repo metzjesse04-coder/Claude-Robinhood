@@ -4,7 +4,7 @@ import UIKit
 
 /// The Redirect Vault: the user's own savings account, linked with Plaid.
 /// Redirect shows its balance and tracks redirects. With automatic saving on,
-/// a payments provider moves each week's saves from the user's checking to the
+/// a payments provider moves each save from the user's checking to the
 /// vault in one transfer; Redirect itself never holds the money.
 @MainActor
 final class VaultModel: ObservableObject {
@@ -141,14 +141,9 @@ final class VaultModel: ObservableObject {
     }
     var oneTimeMinCents: Int { autosave?.oneTimeMinCents ?? 1_000 }
 
-    /// Each save of at least `oneTimeMinCents` moves right away; smaller ones,
-    /// or all of them if this is off, go in the weekly transfer.
-    @Published var moveRightAway: Bool = UserDefaults.standard.object(forKey: "vault.moveRightAway") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(moveRightAway, forKey: "vault.moveRightAway") }
-    }
-
-    /// Whether a save of this size moves now (true) or with the weekly transfer.
-    func movesNow(cents: Int) -> Bool { isReady && moveRightAway && cents >= oneTimeMinCents }
+    /// Every save moves the moment it's made (anything under the server's
+    /// minimum, $1, waits for the daily retry).
+    func movesNow(cents: Int) -> Bool { isReady && cents >= oneTimeMinCents }
 
     /// Money left the vault and the user hasn't been asked about it yet.
     var newWithdrawal: VaultSummary.Withdrawal? {
@@ -161,7 +156,7 @@ final class VaultModel: ObservableObject {
         if let fresh = try? await api.sync() { vault = fresh }
     }
 
-    /// One save: moved now with Plaid, or queued for this week's Plaid transfer.
+    /// One save, moved now with Plaid.
     /// Without a ready vault, nothing is sent (the app counts it locally).
     func save(cents: Int) async -> MoveNowResult? {
         guard isReady else { return nil }
@@ -217,7 +212,7 @@ final class VaultModel: ObservableObject {
     }
 
     /// Must match AUTOSAVE_CONSENT_VERSION on the server; bump both when the wording changes.
-    static let autosaveConsentVersion = "2026-12-29"
+    static let autosaveConsentVersion = "2026-12-30"
 
     /// Records a redirect so it shows as "waiting to move" until the deposit lands.
     func recordRedirect(cents: Int) async {

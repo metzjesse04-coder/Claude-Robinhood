@@ -201,7 +201,7 @@ struct InterceptView: View {
                         .font(.subheadline.weight(.semibold))
                     Text(vault.movesNow(cents: cents)
                          ? "Moves now from \(vault.autosave?.fromAccount?.label ?? "your checking"), with Plaid"
-                         : "Moves \(vault.autosave?.nextSweepText ?? "this week") with your other saves, with Plaid")
+                         : "Moves \(vault.autosave?.nextSweepText ?? "soon"), with Plaid")
                         .font(.caption).foregroundStyle(Theme.mutedOnDark)
                 }
                 Spacer()
@@ -253,7 +253,7 @@ struct InterceptView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("On its way", systemImage: "checkmark.circle.fill")
                         .font(.headline).foregroundStyle(Theme.accent)
-                    Text("Nothing else to do. On **\(autosave.nextSweepText)**, this week's saves move from \(autosave.fromAccount?.label ?? "your checking") to your vault in one transfer.")
+                    Text("Nothing else to do. It moves from \(autosave.fromAccount?.label ?? "your checking") to your vault \(autosave.nextSweepText).")
                         .font(.subheadline)
                 }
                 .card()
@@ -326,17 +326,17 @@ struct InterceptView: View {
             case "declined":
                 Label("We couldn't move it right now", systemImage: "exclamationmark.circle.fill")
                     .font(.headline).foregroundStyle(Color(red: 0.70, green: 0.33, blue: 0.04))
-                Text("\(result.message.map { "Plaid says \($0) " } ?? "")Nothing moved yet. Redirect will try again with this week's transfer, and your $\(dollars) already counts as kept.")
+                Text("\(result.message.map { "Plaid says \($0) " } ?? "")Nothing moved yet. Redirect will try again tomorrow, and your $\(dollars) already counts as kept.")
                     .font(.subheadline)
             case "completed":
                 Label("In your vault", systemImage: "checkmark.circle.fill")
                     .font(.headline).foregroundStyle(Theme.accent)
-                Text("$\(dollars) moved from \(result.fromAccount.label) to your vault. (Test system: real transfers take 1–3 business days.)")
+                Text("$\(dollars) moved from \(result.fromAccount.label) to your vault. (Test system: real ones usually arrive the same business day.)")
                     .font(.subheadline)
             default:
                 Label("On its way", systemImage: "checkmark.circle.fill")
                     .font(.headline).foregroundStyle(Theme.accent)
-                Text("$\(dollars) is moving from \(result.fromAccount.label) to your vault. It usually arrives in 1–3 business days. Nothing else to do.")
+                Text("$\(dollars) is moving from \(result.fromAccount.label) to your vault. Most transfers arrive the same business day. Nothing else to do.")
                     .font(.subheadline)
             }
         }

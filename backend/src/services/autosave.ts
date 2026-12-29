@@ -18,7 +18,7 @@ import { getVaultAccount, type AccountRow } from './vault.js';
  */
 
 /** Shown in the app and stored with the consent, so we can prove what was agreed. */
-export const AUTOSAVE_CONSENT_VERSION = '2026-12-29';
+export const AUTOSAVE_CONSENT_VERSION = '2026-12-30';
 
 export interface SweepRow {
   id: string;
@@ -58,6 +58,10 @@ function dollars(cents: number): string {
 export function currentSweepTime(ctx: AppContext, now = ctx.now()): Date {
   const t = new Date(now);
   t.setUTCHours(ctx.config.SWEEP_HOUR_UTC, 0, 0, 0);
+  if (ctx.config.SWEEP_EVERY === 'day') {
+    if (t > now) t.setUTCDate(t.getUTCDate() - 1);
+    return t;
+  }
   const back = (t.getUTCDay() - ctx.config.SWEEP_WEEKDAY + 7) % 7;
   t.setUTCDate(t.getUTCDate() - back);
   if (t > now) t.setUTCDate(t.getUTCDate() - 7);
@@ -67,7 +71,7 @@ export function currentSweepTime(ctx: AppContext, now = ctx.now()): Date {
 /** The next sweep time after `now`. */
 export function nextSweepTime(ctx: AppContext, now = ctx.now()): Date {
   const t = currentSweepTime(ctx, now);
-  t.setUTCDate(t.getUTCDate() + 7);
+  t.setUTCDate(t.getUTCDate() + (ctx.config.SWEEP_EVERY === 'day' ? 1 : 7));
   return t;
 }
 

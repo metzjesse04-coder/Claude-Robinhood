@@ -80,14 +80,20 @@ private struct WelcomeStep: View {
                     WelcomePoint(icon: "person.2", text: "Lets someone you trust have your back")
                     WelcomePoint(icon: "heart", text: "Free. No ads, no subscriptions, never sold")
                 }
-                Button("Start saving instead") {
-                    model.betEstimateWeekly = weekly
-                    next()
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .padding(.top, 4)
             }
             .padding(20)
+        }
+        // Always on screen, however tall the phone or the text size.
+        .safeAreaInset(edge: .bottom) {
+            Button("Start saving instead") {
+                model.betEstimateWeekly = weekly
+                next()
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+            .background(Theme.ground.shadow(.drop(color: .black.opacity(0.06), radius: 8, y: -4)))
         }
         .onAppear { if let saved = model.betEstimateWeekly { weekly = saved } }
     }

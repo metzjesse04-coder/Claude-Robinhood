@@ -8,7 +8,7 @@ beforeEach(async () => {
   t = await makeTestApp({ autosave: true });
 });
 
-const CONSENT = '2026-12-29';
+const CONSENT = '2026-12-30';
 
 async function setup() {
   const { headers, userId } = await t.newUser();

@@ -72,8 +72,10 @@ struct Autosave: Codable, Equatable {
 
     /// "Friday, Dec 25"
     var nextSweepText: String {
-        guard let date = nextSweepDate else { return "this Friday" }
-        return date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+        guard let date = nextSweepDate else { return "soon" }
+        if Calendar.current.isDateInToday(date) { return "later today" }
+        if Calendar.current.isDateInTomorrow(date) { return "tomorrow" }
+        return "on " + date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
     }
 }
 
