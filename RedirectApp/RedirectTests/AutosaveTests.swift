@@ -7,7 +7,7 @@ final class AutosaveTests: XCTestCase {
     {"mode":"linked_savings","account":{"id":"acc_savings","name":"Plaid Saving","mask":"1111","subtype":"savings"},
      "balanceCents":120000,"balanceAsOf":"2026-12-21T12:00:00.000Z","awaitingTransferCents":7500,"redirectedCents":0,
      "lastWithdrawal":null,
-     "autosave":{"available":true,"canRunNow":true,"enabled":true,"consentVersion":"2026-12-21",
+     "autosave":{"available":true,"canRunNow":true,"enabled":true,"consentVersion":"2026-12-29",
        "fromAccount":{"id":"acc_checking","name":"Plaid Checking","mask":"0000"},
        "nextSweepAt":"2026-12-25T15:00:00.000Z","queuedCents":7500,"inTransitCents":0,
        "lastSweep":{"amountCents":5000,"status":"completed","note":null,"date":"2026-12-18T15:05:00.000Z"}}}
@@ -34,7 +34,7 @@ final class AutosaveTests: XCTestCase {
 
     func testConsentVersionMatchesServer() {
         // Bump both together: backend/src/services/autosave.ts AUTOSAVE_CONSENT_VERSION.
-        XCTAssertEqual(VaultModel.autosaveConsentVersion, "2026-12-21")
+        XCTAssertEqual(VaultModel.autosaveConsentVersion, "2026-12-29")
     }
 }
 
@@ -44,7 +44,7 @@ final class MoveNowTests: XCTestCase {
         {"amountCents":5000,"fromAccount":{"id":"acc_checking","name":"Plaid Checking","mask":"0000"},
          "status":"declined","message":"there may not be enough in checking right now.",
          "autosave":{"available":true,"canRunNow":false,"oneTimeMinCents":1000,"hasLegalName":true,"enabled":false,
-           "consentVersion":"2026-12-21","fromAccount":null,"nextSweepAt":"2026-12-25T15:00:00.000Z",
+           "consentVersion":"2026-12-29","fromAccount":null,"nextSweepAt":"2026-12-25T15:00:00.000Z",
            "queuedCents":5000,"inTransitCents":0,"lastSweep":{"amountCents":5000,"status":"skipped",
            "note":"there may not be enough in checking right now.","date":"2026-12-22T01:00:00.000Z","kind":"once"}}}
         """
