@@ -31,6 +31,8 @@ export interface AccountRow {
   balance_as_of: string | null;
   is_vault: number;
   vault_since: string | null;
+  /** From the connection (listAccounts joins it in): Redirect may move money from it. */
+  for_transfers?: number;
 }
 
 export class VaultError extends Error {
@@ -57,6 +59,8 @@ export function accountToApi(a: AccountRow) {
     availableCents: a.available_cents,
     balanceAsOf: a.balance_as_of,
     isVault: a.is_vault === 1,
+    /** Redirect can move money from this account (checking or savings linked for transfers). */
+    canMoveMoney: a.for_transfers === 1 && a.type === 'depository' && (a.subtype === 'checking' || a.subtype === 'savings'),
   };
 }
 
@@ -99,7 +103,10 @@ export async function refreshAccounts(ctx: AppContext, item: { id: string; user_
 
 export function listAccounts(ctx: AppContext, userId: string): AccountRow[] {
   return ctx.db
-    .prepare('SELECT * FROM accounts WHERE user_id = ? ORDER BY is_vault DESC, type, name')
+    .prepare(
+      `SELECT a.*, i.for_transfers FROM accounts a JOIN plaid_items i ON i.id = a.item_id
+       WHERE a.user_id = ? ORDER BY a.is_vault DESC, a.type, a.name`,
+    )
     .all(userId) as AccountRow[];
 }
 
@@ -260,5 +267,49 @@ function matchDeposit(ctx: AppContext, userId: string, transactionId: string, de
     }
     ctx.db.prepare('UPDATE vault_activity SET matched_cents = ? WHERE transaction_id = ?').run(matched, transactionId);
     return matched;
+  })();
+}
+
+/**
+ * When a bank is linked again (for example to let Redirect move money from it),
+ * Plaid makes a new connection with new account ids. Fold the old copies into
+ * the new ones so nothing is counted twice, keep the vault and the "save from"
+ * choice, and drop old connections left with no accounts. Returns those
+ * connections' access tokens so the caller can revoke them at Plaid.
+ */
+export function mergeRelinkedAccounts(ctx: AppContext, userId: string, newItemId: string): string[] {
+  return ctx.db.transaction(() => {
+    const fresh = ctx.db.prepare('SELECT * FROM accounts WHERE item_id = ?').all(newItemId) as AccountRow[];
+    const findOld = ctx.db.prepare(
+      `SELECT * FROM accounts WHERE user_id = ? AND item_id != ? AND name = ? AND type = ?
+       AND COALESCE(mask, '') = COALESCE(?, '') AND COALESCE(subtype, '') = COALESCE(?, '')`,
+    );
+    const touched = new Set<string>();
+    const now = ctx.now().toISOString();
+    for (const account of fresh) {
+      for (const old of findOld.all(userId, newItemId, account.name, account.type, account.mask, account.subtype) as AccountRow[]) {
+        touched.add(old.item_id);
+        ctx.db.prepare('UPDATE users SET autosave_from_account = ? WHERE id = ? AND autosave_from_account = ?')
+          .run(account.id, userId, old.id);
+        ctx.db.prepare('DELETE FROM transactions WHERE account_id = ? AND user_id = ?').run(old.id, userId);
+        ctx.db.prepare('DELETE FROM accounts WHERE id = ?').run(old.id);
+        if (old.is_vault === 1) {
+          // History from the new connection repeats what was already handled, so
+          // only look at vault activity from now on.
+          ctx.db.prepare('UPDATE accounts SET is_vault = 1, vault_since = ? WHERE id = ?').run(now, account.id);
+        }
+      }
+    }
+    const tokens: string[] = [];
+    for (const itemId of touched) {
+      const left = ctx.db.prepare('SELECT COUNT(*) AS n FROM accounts WHERE item_id = ?').get(itemId) as { n: number };
+      if (left.n > 0) continue;
+      const item = ctx.db.prepare('SELECT access_token_enc FROM plaid_items WHERE id = ?').get(itemId) as
+        | { access_token_enc: string }
+        | undefined;
+      if (item) tokens.push(decrypt(item.access_token_enc, ctx.config.ENCRYPTION_KEY));
+      ctx.db.prepare('DELETE FROM plaid_items WHERE id = ?').run(itemId);
+    }
+    return tokens;
   })();
 }

@@ -149,6 +149,10 @@ struct BankWatch: Codable, Equatable {
     var spend365dCents: Int? = nil
     var newCharges: Int? = nil
     var charges: [Charge]? = nil
+    /// Only a savings account is linked, which can't show betting.
+    var needsSpendingAccount: Bool? = nil
+    /// False for the first minutes after linking, while the bank history loads.
+    var historyReady: Bool? = nil
 }
 
 struct Partner: Codable, Equatable, Identifiable {
@@ -194,6 +198,8 @@ struct BankAccount: Codable, Identifiable, Equatable {
     let currentCents: Int?
     let availableCents: Int?
     let isVault: Bool
+    /// Linked so Redirect can move money from it (missing from older servers).
+    var canMoveMoney: Bool? = nil
 
     var canBeVault: Bool { type == "depository" }
     var isSavings: Bool { subtype == "savings" || subtype == "money market" || subtype == "cd" }

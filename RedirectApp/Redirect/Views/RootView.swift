@@ -28,6 +28,17 @@ struct RootView: View {
             checkIn()
         }
         .onReceive(protect.$blockerOn) { screenTime.blockerOn = $0 }
+        // A bank just linked: show bank watch, then check again once the history is in.
+        .onReceive(vault.$linkCount.dropFirst()) { _ in
+            Task {
+                await protect.refresh()
+                for _ in 0..<6 where protect.bankWatch?.historyReady == false {
+                    try? await Task.sleep(nanoseconds: 20_000_000_000)
+                    await vault.refresh()
+                    await protect.refresh()
+                }
+            }
+        }
         .onChange(of: model.hasOnboarded) { done in
             if done { Task { await PrimeTimeCheckIns.schedule(streakDays: model.streakDays, reasons: model.reasons) } }
         }

@@ -66,3 +66,19 @@ final class CoolingOffTests: XCTestCase {
         XCTAssertTrue(screenTime.blockDownloads)
     }
 }
+
+final class BankDataTests: XCTestCase {
+    func testBankWatchStatesDecode() throws {
+        let savingsOnly = try JSONDecoder().decode(BankWatch.self, from: Data(#"{"watching":false,"needsSpendingAccount":true}"#.utf8))
+        XCTAssertEqual(savingsOnly.needsSpendingAccount, true)
+        let loading = try JSONDecoder().decode(BankWatch.self, from: Data(#"{"watching":true,"historyReady":false,"accountsWatched":1}"#.utf8))
+        XCTAssertEqual(loading.historyReady, false)
+    }
+
+    func testAccountsSayWhetherMoneyCanMove() throws {
+        let json = #"{"id":"a","name":"Checking","mask":"0000","type":"depository","subtype":"checking","currentCents":1,"availableCents":1,"isVault":false,"canMoveMoney":false}"#
+        XCTAssertEqual(try JSONDecoder().decode(BankAccount.self, from: Data(json.utf8)).canMoveMoney, false)
+        let old = #"{"id":"a","name":"Checking","mask":null,"type":"depository","subtype":"checking","currentCents":null,"availableCents":null,"isVault":false}"#
+        XCTAssertNil(try JSONDecoder().decode(BankAccount.self, from: Data(old.utf8)).canMoveMoney)
+    }
+}

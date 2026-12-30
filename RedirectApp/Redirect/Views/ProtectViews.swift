@@ -139,7 +139,13 @@ struct BankWatchCard: View {
                 }
             }
 
-            if let watch = protect.bankWatch, watch.watching {
+            if let watch = protect.bankWatch, watch.watching, watch.historyReady == false {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Reading your bank history. This can take a few minutes; you can leave this screen.")
+                        .font(.footnote).foregroundStyle(Theme.muted)
+                }
+            } else if let watch = protect.bankWatch, watch.watching {
                 HStack(spacing: 0) {
                     stat("\(watch.betFreeDays ?? 0)", "days with no betting payment")
                     Divider().frame(height: 40)
@@ -167,17 +173,23 @@ struct BankWatchCard: View {
                     }
                 }
             } else if vault.isAvailable {
-                Text("Link the checking account you used for betting. Redirect counts your bet-free days from your real bank history, and your support partner can see them too. We only read; we never move money without asking.")
+                Text(protect.bankWatch?.needsSpendingAccount == true
+                     ? "Your savings account is linked, but betting is paid from checking. Link the checking account you used for betting so Redirect can check it."
+                     : "Link the checking account you used for betting. Redirect counts your bet-free days from your real bank history, and your support partner can see them too. Nothing moves unless you tap Save.")
                     .font(.footnote).foregroundStyle(Theme.muted)
                 Button {
-                    Task {
-                        await vault.linkBank()
-                        await protect.refresh()
-                    }
+                    Task { await vault.linkBank() }
                 } label: {
-                    Label("Link my bank", systemImage: "link")
+                    if vault.isBusy { ProgressView() } else {
+                        Label(protect.bankWatch?.needsSpendingAccount == true ? "Link my checking account" : "Link my bank",
+                              systemImage: "link")
+                    }
                 }
                 .buttonStyle(SecondaryButtonStyle())
+                .disabled(vault.isBusy)
+                if let error = vault.errorMessage {
+                    Text(error).font(.footnote).foregroundStyle(Color(red: 0.70, green: 0.33, blue: 0.04))
+                }
             }
         }
         .card()

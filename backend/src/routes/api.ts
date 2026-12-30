@@ -47,6 +47,7 @@ import { createUser, findUserByToken, getUser, settingsToApi } from '../services
 import {
   accountToApi,
   acknowledgeVaultWithdrawal,
+  mergeRelinkedAccounts,
   listAccounts,
   refreshAccounts,
   setVaultAccount,
@@ -288,11 +289,10 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
       const { purpose } = z
         .object({ purpose: z.enum(['general', 'autosave']).default('general') })
         .parse(request.body ?? {});
-      return {
-        linkToken: await ctx.bank.createLinkToken(request.userId, {
-          forTransfers: purpose === 'autosave' && ctx.mover !== null,
-        }),
-      };
+      const forTransfers = purpose === 'autosave' && ctx.mover !== null;
+      // Remembered so the connection this link makes is marked as able to move money.
+      ctx.db.prepare('UPDATE users SET link_for_transfers = ? WHERE id = ?').run(forTransfers ? 1 : 0, request.userId);
+      return { linkToken: await ctx.bank.createLinkToken(request.userId, { forTransfers }) };
     });
 
     authed.post('/v1/plaid/exchange', async (request, reply) => {
@@ -302,12 +302,17 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
       const id = newId('itm');
       ctx.db
         .prepare(
-          `INSERT INTO plaid_items (id, user_id, plaid_item_id, access_token_enc, created_at) VALUES (?, ?, ?, ?, ?)`,
+          `INSERT INTO plaid_items (id, user_id, plaid_item_id, access_token_enc, created_at, for_transfers)
+           VALUES (?, ?, ?, ?, ?, (SELECT link_for_transfers FROM users WHERE id = ?))`,
         )
-        .run(id, request.userId, itemId, encrypt(accessToken, ctx.config.ENCRYPTION_KEY), ctx.now().toISOString());
+        .run(id, request.userId, itemId, encrypt(accessToken, ctx.config.ENCRYPTION_KEY), ctx.now().toISOString(), request.userId);
       // Transactions arrive later: Plaid sends SYNC_UPDATES_AVAILABLE once the first pull is ready.
       await refreshAccounts(ctx, { id, user_id: request.userId, access_token_enc: encrypt(accessToken, ctx.config.ENCRYPTION_KEY) })
         .catch((err) => ctx.log.warn({ err, itemId: id }, 'could not load accounts'));
+      // The same bank linked again: keep one copy of each account.
+      for (const oldToken of mergeRelinkedAccounts(ctx, request.userId, id)) {
+        await ctx.bank.removeItem(oldToken).catch((err) => ctx.log.warn({ err }, 'could not revoke old bank connection'));
+      }
       reply.code(201);
       return { itemId: id, accounts: listAccounts(ctx, request.userId).map(accountToApi) };
     });

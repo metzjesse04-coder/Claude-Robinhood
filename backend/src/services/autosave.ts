@@ -80,9 +80,16 @@ export function autosaveAvailable(ctx: AppContext): boolean {
 }
 
 function getAccount(ctx: AppContext, userId: string, accountId: string): AccountRow | undefined {
-  return ctx.db.prepare('SELECT * FROM accounts WHERE id = ? AND user_id = ?').get(accountId, userId) as
-    | AccountRow
-    | undefined;
+  return ctx.db
+    .prepare('SELECT a.*, i.for_transfers FROM accounts a JOIN plaid_items i ON i.id = a.item_id WHERE a.id = ? AND a.user_id = ?')
+    .get(accountId, userId) as AccountRow | undefined;
+}
+
+/** Money can only be pulled from a checking account whose bank was linked for transfers. */
+function assertCanPullFrom(account: AccountRow) {
+  if (account.for_transfers !== 1) {
+    throw new AutosaveError('Reconnect this bank so Redirect can move money from it.', 409);
+  }
 }
 
 function accessTokenFor(ctx: AppContext, account: AccountRow): string {
@@ -154,6 +161,7 @@ export function enableAutosave(
   if (from.type !== 'depository' || from.subtype !== 'checking') {
     throw new AutosaveError('Pick a checking account to save from.', 422);
   }
+  assertCanPullFrom(from);
   const vault = getVaultAccount(ctx, userId);
   if (!vault) throw new AutosaveError('Choose your vault account first.', 409);
   if (vault.id === from.id) throw new AutosaveError('Your vault and the account you save from must be different.', 422);
@@ -304,6 +312,7 @@ export async function moveNow(
   if (!from || from.type !== 'depository' || from.subtype !== 'checking') {
     throw new AutosaveError('Pick a checking account to move it from.', 422);
   }
+  assertCanPullFrom(from);
   const vault = getVaultAccount(ctx, userId);
   if (!vault) throw new AutosaveError('Choose your vault account first.', 409);
   if (vault.id === from.id) throw new AutosaveError('Your vault and the account you move from must be different.', 422);

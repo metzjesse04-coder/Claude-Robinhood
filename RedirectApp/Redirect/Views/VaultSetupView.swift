@@ -83,8 +83,8 @@ struct VaultSetupView: View {
     /// Picks the obvious choice so most people just tap Continue.
     private func preselect() {
         if checkingID == nil || chosenChecking == nil {
-            checkingID = vault.fromAccount?.id
-                ?? (vault.checkingAccounts.count == 1 ? vault.checkingAccounts.first?.id : nil)
+            let movable = vault.checkingAccounts.filter { $0.canMoveMoney != false }
+            checkingID = vault.fromAccount?.id ?? (movable.count == 1 ? movable.first?.id : nil)
         }
         let savings = vault.depositAccounts.filter(\.isSavings)
         if vault.vaultAccount == nil, !vault.isBusy, savings.count == 1, let only = savings.first {
@@ -140,6 +140,12 @@ struct VaultSetupView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Which account is your vault?").font(Theme.display(26))
             Text("Pick the savings account your saves should go to.").foregroundStyle(Theme.muted)
+            if !vault.depositAccounts.contains(where: \.isSavings) {
+                Text("No savings account showed up from this bank. Link the bank that holds your savings account below. Using a checking account as your vault makes the money easy to spend.")
+                    .font(.footnote)
+                    .padding(12)
+                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+            }
             ForEach(vault.depositAccounts) { account in
                 accountRow(account, selected: account.id == vault.vaultAccount?.id) {
                     Task {
@@ -171,7 +177,11 @@ struct VaultSetupView: View {
                 .disabled(vault.isBusy)
             } else {
                 ForEach(vault.checkingAccounts) { account in
-                    accountRow(account, selected: account.id == checkingID) { checkingID = account.id }
+                    if account.canMoveMoney == false {
+                        reconnectRow(account)
+                    } else {
+                        accountRow(account, selected: account.id == checkingID) { checkingID = account.id }
+                    }
                 }
                 linkAnother("Link a different checking account") { await vault.linkBank(forAutosave: true) }
             }
@@ -198,7 +208,9 @@ struct VaultSetupView: View {
                     route("To your vault", to.mask.map { "\(to.name) ••\($0)" } ?? to.name, icon: "building.columns")
                 }
                 .card()
-                .onTapGesture { checkingID = nil }
+                Button("Use a different checking account") { checkingID = nil }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
 
                 TextField("Your full legal name", text: $legalName)
                     .textContentType(.name)
@@ -383,6 +395,25 @@ struct VaultSetupView: View {
         }
         .buttonStyle(.plain)
         .disabled(vault.isBusy)
+    }
+
+    /// Linked only to read (for bank watch): one more sign-in lets Redirect move money from it.
+    private func reconnectRow(_ account: BankAccount) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(account.label).font(.subheadline.weight(.semibold))
+                Text("Sign in once more so Redirect can move money from it")
+                    .font(.caption).foregroundStyle(Theme.muted)
+            }
+            Spacer()
+            Button("Reconnect") { Task { await vault.linkBank(forAutosave: true) } }
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(Theme.accent)
+                .disabled(vault.isBusy)
+        }
+        .padding(14)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border))
     }
 
     private func linkAnother(_ title: String, _ link: @escaping () async -> Void) -> some View {

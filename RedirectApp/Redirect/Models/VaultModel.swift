@@ -24,6 +24,8 @@ final class VaultModel: ObservableObject {
     var balanceCents: Int? { vault?.account == nil ? nil : vault?.balanceCents }
     var autosave: Autosave? { vault?.autosave }
     var autosaveOn: Bool { autosave?.enabled == true && vault?.account != nil }
+    /// Bumped each time a bank finishes linking, so screens can refresh.
+    @Published private(set) var linkCount = 0
     /// Checking accounts the user could save from (never the vault itself).
     var checkingAccounts: [BankAccount] {
         accounts.filter { $0.subtype == "checking" && !$0.isVault }
@@ -43,9 +45,10 @@ final class VaultModel: ObservableObject {
         }
     }
 
-    /// Opens Plaid Link so the user can sign in to their bank.
-    /// `forAutosave`: links a checking account that Redirect may move money from.
-    func linkBank(forAutosave: Bool = false) async {
+    /// Opens Plaid Link so the user can sign in to their bank. When Redirect can
+    /// move money, every link is made for that too, so no bank needs linking twice.
+    func linkBank(forAutosave: Bool? = nil) async {
+        let forAutosave = forAutosave ?? transfersAvailable
         guard isAvailable, !isBusy else { return }
         isBusy = true
         errorMessage = nil
@@ -84,6 +87,7 @@ final class VaultModel: ObservableObject {
         do {
             accounts = try await api.exchange(publicToken: publicToken)
             vault = try await api.sync()
+            linkCount += 1
         } catch {
             errorMessage = error.localizedDescription
         }

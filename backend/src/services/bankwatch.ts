@@ -16,15 +16,20 @@ export interface GamblingCharge {
  * bet-free streak checked against them. Works with any linked account (checking
  * included), no matter which apps the user blocked on their phone.
  */
+const SPENDING = `(type = 'credit' OR (type = 'depository' AND subtype = 'checking'))`;
+
 export function bankWatchSummary(ctx: AppContext, userId: string) {
   const items = ctx.db
     .prepare('SELECT MIN(created_at) AS first FROM plaid_items WHERE user_id = ?')
     .get(userId) as { first: string | null };
   if (!items.first) return { watching: false as const };
 
+  // Betting is paid from checking accounts and cards, so only those count. A
+  // savings account alone would show a long "bet-free" history that proves nothing.
   const accounts = ctx.db
-    .prepare(`SELECT COUNT(*) AS n FROM accounts WHERE user_id = ?`)
+    .prepare(`SELECT COUNT(*) AS n FROM accounts WHERE user_id = ? AND ${SPENDING}`)
     .get(userId) as { n: number };
+  if (accounts.n === 0) return { watching: false as const, needsSpendingAccount: true };
   const ack = (ctx.db.prepare('SELECT bank_watch_ack_at FROM users WHERE id = ?').get(userId) as {
     bank_watch_ack_at: string | null;
   }).bank_watch_ack_at;
@@ -34,9 +39,12 @@ export function bankWatchSummary(ctx: AppContext, userId: string) {
   const last = ctx.db.prepare(`SELECT MAX(date) AS d FROM transactions WHERE ${where}`).get(userId) as {
     d: string | null;
   };
-  const history = ctx.db.prepare(`SELECT MIN(date) AS d FROM transactions WHERE user_id = ?`).get(userId) as {
-    d: string | null;
-  };
+  const history = ctx.db
+    .prepare(
+      `SELECT MIN(t.date) AS d FROM transactions t JOIN accounts a ON a.id = t.account_id
+       WHERE t.user_id = ? AND (a.type = 'credit' OR (a.type = 'depository' AND a.subtype = 'checking'))`,
+    )
+    .get(userId) as { d: string | null };
   const today = ctx.now();
   const since = (days: number) => new Date(today.getTime() - days * DAY).toISOString().slice(0, 10);
   const spend = (days: number) =>
@@ -84,6 +92,8 @@ export function bankWatchSummary(ctx: AppContext, userId: string) {
   return {
     watching: true as const,
     accountsWatched: accounts.n,
+    /** False for the first minutes after linking, while Plaid gathers the history. */
+    historyReady: history.d !== null || ctx.now().getTime() - new Date(items.first).getTime() > DAY,
     watchingSince: items.first,
     historyFrom: history.d,
     lastChargeDate: last.d,

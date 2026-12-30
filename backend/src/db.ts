@@ -46,6 +46,12 @@ function migrate(db: DB) {
   addColumn('users', 'dns_seen_at', 'TEXT');
   // Vault check-in: money that left the vault up to here has been seen.
   addColumn('users', 'vault_out_ack_at', 'TEXT');
+  // Bank connections made with Plaid Transfer can move money; others only read.
+  addColumn('plaid_items', 'for_transfers', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('users', 'link_for_transfers', 'INTEGER NOT NULL DEFAULT 0');
+  // Connections already used for automatic saving were made for transfers.
+  db.exec(`UPDATE plaid_items SET for_transfers = 1 WHERE for_transfers = 0 AND id IN
+    (SELECT a.item_id FROM accounts a JOIN users u ON u.autosave_from_account = a.id)`);
 }
 
 const SCHEMA = `

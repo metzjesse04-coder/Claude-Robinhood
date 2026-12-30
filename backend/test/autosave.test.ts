@@ -13,6 +13,7 @@ const CONSENT = '2026-12-30';
 async function setup() {
   const { headers, userId } = await t.newUser();
   await t.app.inject({ method: 'PUT', url: '/v1/me/push-token', headers, payload: { apnsToken: 'ab'.repeat(32) } });
+  await t.app.inject({ method: 'POST', url: '/v1/plaid/link-token', headers, payload: { purpose: 'autosave' } });
   await t.app.inject({ method: 'POST', url: '/v1/plaid/exchange', headers, payload: { publicToken: 'pub1' } });
   await t.app.inject({ method: 'PUT', url: '/v1/vault/account', headers, payload: { accountId: 'acc_savings' } });
   return { headers, userId };
@@ -146,7 +147,8 @@ describe('turning automatic saving on', () => {
 
   it('needs the vault chosen first and the current consent', async () => {
     const { headers } = await t.newUser();
-    await t.app.inject({ method: 'POST', url: '/v1/plaid/exchange', headers, payload: { publicToken: 'pub1' } });
+    await t.app.inject({ method: 'POST', url: '/v1/plaid/link-token', headers, payload: { purpose: 'autosave' } });
+  await t.app.inject({ method: 'POST', url: '/v1/plaid/exchange', headers, payload: { publicToken: 'pub1' } });
     expect((await enable(headers)).statusCode).toBe(409);
     await t.app.inject({ method: 'PUT', url: '/v1/vault/account', headers, payload: { accountId: 'acc_savings' } });
     const old = await t.app.inject({
